@@ -38,6 +38,6 @@ test('each packaging job fetches the sources, then builds the kits before any si
     assert.ok(workflow.indexOf('Fetch pinned kit sources') < workflow.indexOf('actions/build-windows-installer'), name);
 
   const installer = read('.github/actions/build-windows-installer/action.yml');
-  assert.ok(installer.indexOf('actions/build-bundled-kits') < installer.indexOf('build-win:'));
+  assert.match(installer, /actions\/build-bundled-kits[\s\S]*build-win:/);
   assert.doesNotMatch(read('.github/actions/build-bundled-kits/action.yml'), /secrets\.|DEPLOY_KEY|cache@|upload-artifact/);
 });

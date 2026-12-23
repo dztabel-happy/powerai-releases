@@ -183,8 +183,8 @@ native tool needs a different real operation.
 Each runner builds the installer with the release build action, installs it,
 extracts known text with its private pdftotext and reads back a Word document
 created by its installed DocxKit launcher. For kits built from a private source
-tag it also checks that the installed program reports the pinned version, and
-records the version and commit. Success is recorded in the job
+tag it also checks that the installed program and its recorded commit match the
+pin in the Desktop checkout, and logs both. Success is recorded in the job
 summary with the source commits. On failure the job log is available, and an
 installed-tool diagnostic, when produced, is retained for three days. The
 workflow has read-only repository permissions and does not publish installers.

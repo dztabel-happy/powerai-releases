@@ -2,6 +2,7 @@
 // Runs against an installed package on a disposable native Windows runner.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -52,14 +53,15 @@ assert.equal(machine(binary('powerai-agent', 'powerai-agent')), nativeMachine, '
 const docx = binary('docxkit', 'docx-kit');
 assert.equal(machine(docx), nativeMachine, 'DocxKit launcher must match the target architecture');
 assert.equal(machine(path.join(path.dirname(docx), 'engine', 'docx-kit.exe')), 0x8664, 'Expected the pinned x64 DocxKit engine');
-// A kit built from a private source tag records its commit. The program must be that version.
+// Compare the installed kit with the pin in the checked-out Desktop, for kits it builds from source.
+const { KITS } = createRequire(import.meta.url)(path.resolve('powerai-desktop/scripts/prepareBundledKits.js'));
 function verifySourceBuild(kit, file) {
-  const { version, commit } = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'manifest.json'), 'utf8'));
-  if (!commit) return;
-  assert.match(commit, /^[0-9a-f]{40}$/);
-  assert.equal(run(file, ['--version']).match(/\d+\.\d+\.\d+/)?.[0], version, `${kit} must be the pinned version`);
-  evidence[`${kit}Source`] = { version, commit };
-  console.log(`Installed ${kit} ${version} was built from ${commit}.`);
+  const { source, version } = KITS.find(({ id }) => id === kit);
+  if (!source) return;
+  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'manifest.json'), 'utf8'));
+  assert.deepEqual([manifest.version, manifest.commit], [version, source.commit], `${kit} must be the pinned build`);
+  assert.equal(run(file, ['--version']).match(/\d+\.\d+\.\d+\S*/)?.[0], version, `${kit} must be the pinned version`);
+  console.log(`Installed ${kit} ${version} was built from ${source.commit}.`);
 }
 verifySourceBuild('docxkit', docx);
 const marker = 'PowerAI installed Word check';
