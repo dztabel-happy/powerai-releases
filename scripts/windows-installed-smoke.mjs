@@ -97,7 +97,7 @@ if (includesKit('wwtpfin', 'wwtpfin-consulting-core')) {
   evidence.financeVerified = true;
   console.log('Installed WWTP-Fin built and verified its bundled project example.');
 }
-if (includesKit('diagramkit', 'diagramkit')) {
+if (KITS.find(({ id }) => id === 'diagramkit').source || includesKit('diagramkit', 'diagramkit')) {
   assert.ok(installedSkills.includes('diagramkit'), 'DiagramKit must be present in the installed skill catalog');
   const diagram = binary('diagramkit', 'diagramkit');
   assert.equal(machine(diagram), nativeMachine, 'DiagramKit must match the target architecture');
