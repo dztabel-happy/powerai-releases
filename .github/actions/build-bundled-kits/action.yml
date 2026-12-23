@@ -1,0 +1,35 @@
+name: Build bundled kits
+description: Build the kits the checked-out Desktop pins to private source tags, from the sources already fetched.
+inputs:
+  arch:
+    description: Target architecture
+    required: true
+runs:
+  using: composite
+  steps:
+    # The step "Fetch pinned kit sources" sets these variables. They stay empty
+    # for a Desktop commit that still bundles every kit from npm.
+    - name: Set up Python for the kit builds
+      id: python
+      if: env.KIT_SOURCES_READY == 'true'
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
+        architecture: ${{ inputs.arch }}
+
+    - name: Set up the .NET SDKs the kits pin
+      if: env.KIT_DOTNET_VERSIONS != ''
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      with:
+        dotnet-version: ${{ env.KIT_DOTNET_VERSIONS }}
+
+    # A step of its own, without secrets: kit builds install third-party
+    # packages. Packaging later finds the verified result and does not rebuild.
+    # Their output stays in files on the runner, because this log is public.
+    - name: Build the bundled kits
+      if: env.KIT_SOURCES_READY == 'true'
+      shell: bash
+      working-directory: powerai-desktop
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: node scripts/prepareBundledKits.js --arch=${{ inputs.arch }}

@@ -52,6 +52,16 @@ assert.equal(machine(binary('powerai-agent', 'powerai-agent')), nativeMachine, '
 const docx = binary('docxkit', 'docx-kit');
 assert.equal(machine(docx), nativeMachine, 'DocxKit launcher must match the target architecture');
 assert.equal(machine(path.join(path.dirname(docx), 'engine', 'docx-kit.exe')), 0x8664, 'Expected the pinned x64 DocxKit engine');
+// A kit built from a private source tag records its commit. The program must be that version.
+function verifySourceBuild(kit, file) {
+  const { version, commit } = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'manifest.json'), 'utf8'));
+  if (!commit) return;
+  assert.match(commit, /^[0-9a-f]{40}$/);
+  assert.equal(run(file, ['--version']).match(/\d+\.\d+\.\d+/)?.[0], version, `${kit} must be the pinned version`);
+  evidence[`${kit}Source`] = { version, commit };
+  console.log(`Installed ${kit} ${version} was built from ${commit}.`);
+}
+verifySourceBuild('docxkit', docx);
 const marker = 'PowerAI installed Word check';
 fs.writeFileSync(path.join(cwd, 'content.md'), `# Document tool check\n\n${marker}\n`);
 run(docx, ['build', 'content.md', '--out', 'word', '--filename', 'generated.docx']);
@@ -89,6 +99,7 @@ if (includesKit('diagramkit', 'diagramkit')) {
   assert.ok(installedSkills.includes('diagramkit'), 'DiagramKit must be present in the installed skill catalog');
   const diagram = binary('diagramkit', 'diagramkit');
   assert.equal(machine(diagram), nativeMachine, 'DiagramKit must match the target architecture');
+  verifySourceBuild('diagramkit', diagram);
   const spec = path.join(path.dirname(diagram), 'resources', 'skills', 'diagramkit', 'examples', 'performance-payment.json');
   run(diagram, ['build', spec, '--out', 'diagram-output', '--format', 'all']);
   const verified = JSON.parse(run(diagram, ['verify', 'diagram-output', '--source', spec]));

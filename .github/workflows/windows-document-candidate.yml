@@ -92,6 +92,16 @@ jobs:
           test "$(git -C powerai-desktop rev-parse HEAD)" = "$DESKTOP_REF"
           test "$(git -C powerai-agent rev-parse HEAD)" = "$AGENT_REF"
 
+      - name: Fetch pinned kit sources
+        shell: bash
+        env:
+          DIAGRAMKIT_CORE_DEPLOY_KEY: ${{ secrets.DIAGRAMKIT_CORE_DEPLOY_KEY }}
+          DOCXKIT_CORE_DEPLOY_KEY: ${{ secrets.DOCXKIT_CORE_DEPLOY_KEY }}
+        working-directory: powerai-desktop
+        run: |
+          # Desktop commits from before 0.1.41-dev.2 bundle every kit from npm.
+          if [ -f scripts/kit-sources/checkout.js ]; then node scripts/kit-sources/checkout.js; fi
+
       - name: Build unsigned Windows installer
         uses: ./release-tools/.github/actions/build-windows-installer
         with:
