@@ -54,6 +54,21 @@ test('candidate mode cannot publish and ARM64 remains opt-in for releases', () =
   assert.match(workflow, /test "\$\(git -C powerai-desktop rev-parse HEAD\)" = "\$DESKTOP_REF"/);
 });
 
+test('a release checks the installed kits on each Windows architecture before keeping its installer', () => {
+  const release = fs.readFileSync('.github/workflows/build-release.yml', 'utf8');
+  const retained = release.indexOf('- name: Retain Windows artifacts');
+  for (const [arch, tools, args] of [['x64', 'release-tools', ' x64 documents'], ['arm64', 'arm64-release-tools', '']]) {
+    const check = release.indexOf(`        if: matrix.arch == '${arch}'
+        shell: pwsh
+        run: |
+          node ${tools}/scripts/windows-installed-smoke.mjs "powerai-desktop/out/PowerAI-\${{ needs.guard.outputs.version }}-win-${arch}.exe" "$env:RUNNER_TEMP/${arch}-install"${args}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+`);
+    assert.ok(check > 0 && check < retained, arch);
+  }
+  assert.match(release, /\n  publish-windows:\n.*\n.*\n\s+needs: \[guard, windows-x64\]/);
+});
+
 test('both Windows candidates exercise installed tools using the release build action', () => {
   const workflow = fs.readFileSync('.github/workflows/windows-document-candidate.yml', 'utf8');
   const release = fs.readFileSync('.github/workflows/build-release.yml', 'utf8');
