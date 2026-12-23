@@ -2,6 +2,7 @@
 // Runs against an installed package on a disposable native Windows runner.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -52,6 +53,17 @@ assert.equal(machine(binary('powerai-agent', 'powerai-agent')), nativeMachine, '
 const docx = binary('docxkit', 'docx-kit');
 assert.equal(machine(docx), nativeMachine, 'DocxKit launcher must match the target architecture');
 assert.equal(machine(path.join(path.dirname(docx), 'engine', 'docx-kit.exe')), 0x8664, 'Expected the pinned x64 DocxKit engine');
+// Compare the installed kit with the pin in the checked-out Desktop, for kits it builds from source.
+const { KITS } = createRequire(import.meta.url)(path.resolve('powerai-desktop/scripts/prepareBundledKits.js'));
+function verifySourceBuild(kit, file) {
+  const { source, version } = KITS.find(({ id }) => id === kit);
+  if (!source) return;
+  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'manifest.json'), 'utf8'));
+  assert.deepEqual([manifest.version, manifest.commit], [version, source.commit], `${kit} must be the pinned build`);
+  assert.equal(run(file, ['--version']).match(/\d+\.\d+\.\d+\S*/)?.[0], version, `${kit} must be the pinned version`);
+  console.log(`Installed ${kit} ${version} was built from ${source.commit}.`);
+}
+verifySourceBuild('docxkit', docx);
 const marker = 'PowerAI installed Word check';
 fs.writeFileSync(path.join(cwd, 'content.md'), `# Document tool check\n\n${marker}\n`);
 run(docx, ['build', 'content.md', '--out', 'word', '--filename', 'generated.docx']);
@@ -85,10 +97,11 @@ if (includesKit('wwtpfin', 'wwtpfin-consulting-core')) {
   evidence.financeVerified = true;
   console.log('Installed WWTP-Fin built and verified its bundled project example.');
 }
-if (includesKit('diagramkit', 'diagramkit')) {
+if (KITS.find(({ id }) => id === 'diagramkit')?.source || includesKit('diagramkit', 'diagramkit')) {
   assert.ok(installedSkills.includes('diagramkit'), 'DiagramKit must be present in the installed skill catalog');
   const diagram = binary('diagramkit', 'diagramkit');
   assert.equal(machine(diagram), nativeMachine, 'DiagramKit must match the target architecture');
+  verifySourceBuild('diagramkit', diagram);
   const spec = path.join(path.dirname(diagram), 'resources', 'skills', 'diagramkit', 'examples', 'performance-payment.json');
   run(diagram, ['build', spec, '--out', 'diagram-output', '--format', 'all']);
   const verified = JSON.parse(run(diagram, ['verify', 'diagram-output', '--source', spec]));

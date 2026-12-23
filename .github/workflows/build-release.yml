@@ -174,6 +174,17 @@ jobs:
           fi
           node -e "const fs=require('fs'); const file='powerai-desktop/package.json'; const value=JSON.parse(fs.readFileSync(file)); value.version=process.env.VERSION; fs.writeFileSync(file, JSON.stringify(value, null, 2)+'\n')"
 
+      - &fetch-kit-sources
+        name: Fetch pinned kit sources
+        shell: bash
+        env:
+          DIAGRAMKIT_CORE_DEPLOY_KEY: ${{ secrets.DIAGRAMKIT_CORE_DEPLOY_KEY }}
+          DOCXKIT_CORE_DEPLOY_KEY: ${{ secrets.DOCXKIT_CORE_DEPLOY_KEY }}
+        working-directory: powerai-desktop
+        run: |
+          # Desktop commits from before 0.1.41-dev.2 bundle every kit from npm.
+          if [ -f scripts/kit-sources/checkout.js ]; then node scripts/kit-sources/checkout.js; fi
+
       - name: Build unsigned Windows installer
         uses: ./release-tools/.github/actions/build-windows-installer
         with:
@@ -479,6 +490,13 @@ jobs:
         run: |
           bun install --cwd powerai-agent --filter './packages/opencode' --filter './packages/app' --frozen-lockfile
           bun run --cwd powerai-agent/packages/opencode build -- --single --skip-install
+
+      - *fetch-kit-sources
+
+      - name: Build bundled kits
+        uses: ./release-tools/.github/actions/build-bundled-kits
+        with:
+          arch: arm64
 
       - name: Install desktop dependencies
         run: bun install --cwd powerai-desktop --frozen-lockfile

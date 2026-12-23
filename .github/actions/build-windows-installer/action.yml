@@ -18,6 +18,11 @@ runs:
         bun install --cwd powerai-agent --filter './packages/opencode' --filter './packages/app' --frozen-lockfile
         bun run --cwd powerai-agent/packages/opencode build -- --single --skip-install
 
+    - name: Build bundled kits
+      uses: ./release-tools/.github/actions/build-bundled-kits
+      with:
+        arch: ${{ inputs.arch }}
+
     - name: Install desktop dependencies
       shell: bash
       run: bun install --cwd powerai-desktop --frozen-lockfile

@@ -4,7 +4,17 @@
 
 - dev、正式版构建与发布验收统一由本公开仓库的 GitHub Actions 执行。
 - 本仓库公开发布工作流、安装包、自动更新元数据、发行说明及专用测试产生的验收结果。
-- 源代码和发布凭据不得写入 Git 历史、制品或日志。
+- 源代码和发布凭据不得写入 Git 历史、制品、缓存或日志。
+- 桌面端内置的部分 Kit 由构建作业从私有仓库取源码编译，版本标签和提交钉在 Desktop 源码里。
+  “Fetch pinned kit sources”是唯一拿到 Kit 只读密钥的步骤；取源码和编译的输出只留在 runner 上，
+  源码不缓存、不上传。macOS 作业在准备签名凭据之前编译 Kit。
+
+新增一个从源码构建的 Kit：
+
+1. 在 Kit 仓库登记新的只读 Deploy Key，私钥存为本仓库 `release` environment 的 `<KIT>_CORE_DEPLOY_KEY`。
+2. 把这个名字加进 `build-release.yml`、`windows-document-candidate.yml` 和 `acceptance-failure-continuity.yml`
+   的“Fetch pinned kit sources”；三处不一致时测试失败。先合并到 main。
+3. 在 Desktop 的 `scripts/prepareBundledKits.js` 加一段 `source` 配置。
 
 ## 2. 版本规则
 
@@ -172,7 +182,9 @@ native tool needs a different real operation.
 
 Each runner builds the installer with the release build action, installs it,
 extracts known text with its private pdftotext and reads back a Word document
-created by its installed DocxKit launcher. Success is recorded in the job
+created by its installed DocxKit launcher. For kits built from a private source
+tag it also checks that the installed program and its recorded commit match the
+pin in the Desktop checkout, and logs both. Success is recorded in the job
 summary with the source commits. On failure the job log is available, and an
 installed-tool diagnostic, when produced, is retained for three days. The
 workflow has read-only repository permissions and does not publish installers.
