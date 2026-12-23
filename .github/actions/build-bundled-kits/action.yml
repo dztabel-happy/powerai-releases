@@ -26,9 +26,10 @@ runs:
     # A step of its own, without secrets: kit builds install third-party
     # packages. Packaging later finds the verified result and does not rebuild.
     # Their output stays in files on the runner, because this log is public.
+    # Not bash: on Windows it puts Git's tar first, which cannot open C:\ paths.
     - name: Build the bundled kits
       if: env.KIT_SOURCES_READY == 'true'
-      shell: bash
+      shell: pwsh
       working-directory: powerai-desktop
       env:
         PYTHON: ${{ steps.python.outputs.python-path }}
