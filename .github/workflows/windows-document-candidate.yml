@@ -95,6 +95,7 @@ jobs:
       - name: Fetch pinned kit sources
         shell: bash
         env:
+          CHARTKIT_CORE_DEPLOY_KEY: ${{ secrets.CHARTKIT_CORE_DEPLOY_KEY }}
           DIAGRAMKIT_CORE_DEPLOY_KEY: ${{ secrets.DIAGRAMKIT_CORE_DEPLOY_KEY }}
           DOCXKIT_CORE_DEPLOY_KEY: ${{ secrets.DOCXKIT_CORE_DEPLOY_KEY }}
         working-directory: powerai-desktop
