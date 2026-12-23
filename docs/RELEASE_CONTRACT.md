@@ -180,11 +180,17 @@ both Windows jobs to pass for that source pair before merging. Rerun after a
 change to the candidate code. Extend the installed smoke test when another
 native tool needs a different real operation.
 
+A Desktop change that only upgrades bundled kits to released versions (version,
+commit and skill, as written by Desktop's `bumpBundledKit.js`) does not need this
+run when each version passed the Windows tests of its own repository. The release
+build installs the package of every Windows architecture it ships, starts each kit
+and publishes nothing when a check fails.
+
 Each runner builds the installer with the release build action, installs it,
 extracts known text with its private pdftotext and reads back a Word document
-created by its installed DocxKit launcher. For kits built from a private source
-tag it also checks that the installed program and its recorded commit match the
-pin in the Desktop checkout, and logs both. Success is recorded in the job
+created by its installed DocxKit launcher. It starts every bundled kit and compares
+its version with the pin in the Desktop checkout, and for kits built from a private
+source tag the recorded commit too, and logs both. Success is recorded in the job
 summary with the source commits. On failure the job log is available, and an
 installed-tool diagnostic, when produced, is retained for three days. The
 workflow has read-only repository permissions and does not publish installers.
