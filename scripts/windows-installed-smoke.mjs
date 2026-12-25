@@ -111,7 +111,15 @@ if (KITS.find(({ id }) => id === 'diagramkit')?.source || includesKit('diagramki
   evidence.diagramVerified = true;
   console.log('Installed DiagramKit rendered SVG, PNG and PDF and verified the source.');
 }
-
+const excel = binary('excelkit', 'excel-kit');
+fs.writeFileSync(path.join(cwd, 'workbook.json'), JSON.stringify({
+  create: { sheets: ['Check'] }, output: 'workbook.xlsx',
+  operations: [{ op: 'write', sheet: 'Check', range: 'A1', values: [[19, 23, { formula: '=SUM(A1:B1)' }]] }],
+}));
+assert.ok(JSON.parse(run(excel, ['run', 'workbook.json'])).output.saved);
+const cells = JSON.parse(run(excel, ['read', 'workbook.xlsx', '--sheet', 'Check', '--range', 'A1:C1', '--form', 'compact', '--calculation', 'none']));
+assert.deepEqual(cells.ranges[0].rows, [[19, 23, { f: '=SUM(A1:B1)', v: 42, s: 'cache' }]]);
+console.log('Installed ExcelKit created a workbook and read its formula result back.');
 
 if (suite === 'documents') {
   const pdfTool = path.join(path.dirname(docx), 'figure-settling', 'pdftotext.exe');

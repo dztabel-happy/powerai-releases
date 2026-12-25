@@ -181,6 +181,8 @@ jobs:
           CHARTKIT_CORE_DEPLOY_KEY: ${{ secrets.CHARTKIT_CORE_DEPLOY_KEY }}
           DIAGRAMKIT_CORE_DEPLOY_KEY: ${{ secrets.DIAGRAMKIT_CORE_DEPLOY_KEY }}
           DOCXKIT_CORE_DEPLOY_KEY: ${{ secrets.DOCXKIT_CORE_DEPLOY_KEY }}
+          EXCELKIT_CORE_DEPLOY_KEY: ${{ secrets.EXCELKIT_CORE_DEPLOY_KEY }}
+          WWTPFIN_CORE_DEPLOY_KEY: ${{ secrets.WWTPFIN_CORE_DEPLOY_KEY }}
         working-directory: powerai-desktop
         run: |
           # Desktop commits from before 0.1.41-dev.2 bundle every kit from npm.
