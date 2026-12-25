@@ -121,6 +121,20 @@ const cells = JSON.parse(run(excel, ['read', 'workbook.xlsx', '--sheet', 'Check'
 assert.deepEqual(cells.ranges[0].rows, [[19, 23, { f: '=SUM(A1:B1)', v: 42, s: 'cache' }]]);
 console.log('Installed ExcelKit created a workbook and read its formula result back.');
 
+const chart = binary('chartkit', 'chart-kit');
+assert.equal(machine(chart), 0x8664, 'ChartKit ships the pinned Windows x64 program');
+fs.writeFileSync(path.join(cwd, 'input.csv'), 'Workload,A,B\nLight,12,20\nMedium,18,30\nHeavy,9,15\n');
+fs.writeFileSync(path.join(cwd, 'figure.json'), JSON.stringify({
+  version: '0.1', type: 'bar', profile: 'report_a4.full_width',
+  contract: { conclusion: 'A is 40% lower than B in this synthetic fixture.', role: 'comparison', archetype: 'quantitative_grid', evidence_hierarchy: { hero: 'latency comparison' }, statistics: [{ n_definition: 'workloads', center: 'mean', interval: 'none' }], source_data: [{ path: 'input.csv' }] },
+  data: { series: [{ label: 'A', role: 'ours', values: [12, 18, 9] }, { label: 'B', role: 'baseline', values: [20, 30, 15] }], categories: ['Light', 'Medium', 'Heavy'] }
+}));
+run(chart, ['build', 'figure.json', '--out', 'chart', '--theme', 'business-cn', '--format', 'all']);
+const figures = fs.readdirSync(path.join(cwd, 'chart'), { recursive: true }).filter((name) => String(name).endsWith('.png'));
+assert.ok(figures.some((name) => fs.statSync(path.join(cwd, 'chart', name)).size > 0), 'ChartKit must render a nonempty PNG');
+evidence.chartRendered = true;
+console.log('Installed ChartKit rendered a PNG chart.');
+
 if (suite === 'documents') {
   const pdfTool = path.join(path.dirname(docx), 'figure-settling', 'pdftotext.exe');
   assert.equal(machine(pdfTool), nativeMachine, 'pdftotext must match the target architecture');
@@ -138,17 +152,6 @@ if (suite === 'documents') {
   run(office, ['close', 'office.docx']);
   run(office, ['close', 'office.xlsx']);
 
-  const chart = binary('chartkit', 'chart-kit');
-  assert.equal(machine(chart), 0x8664, 'The pinned standalone ChartKit uses Windows x64 emulation');
-  fs.writeFileSync(path.join(cwd, 'input.csv'), 'Workload,A,B\nLight,12,20\nMedium,18,30\nHeavy,9,15\n');
-  fs.writeFileSync(path.join(cwd, 'figure.json'), JSON.stringify({
-    version: '0.1', type: 'bar', profile: 'report_a4.full_width',
-    contract: { conclusion: 'A is 40% lower than B in this synthetic fixture.', role: 'comparison', archetype: 'quantitative_grid', evidence_hierarchy: { hero: 'latency comparison' }, statistics: [{ n_definition: 'workloads', center: 'mean', interval: 'none' }], source_data: [{ path: 'input.csv' }] },
-    data: { series: [{ label: 'A', role: 'ours', values: [12, 18, 9] }, { label: 'B', role: 'baseline', values: [20, 30, 15] }], categories: ['Light', 'Medium', 'Heavy'] }
-  }));
-  run(chart, ['build', 'figure.json', '--out', 'chart', '--theme', 'business-cn', '--format', 'all']);
-  const figures = fs.readdirSync(path.join(cwd, 'chart'), { recursive: true }).filter((name) => String(name).endsWith('.png'));
-  assert.ok(figures.length > 0, 'ChartKit must actually render PNG output');
   fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ ...evidence, passed: true, installed: true, agent: 'arm64', officecli: 'arm64', docxkit: 'x64-emulation', docxkitLauncher: 'arm64', chartkit: 'x64-emulation', wordCreated: true, spreadsheetReadback: true, chartRendered: true }, null, 2));
   console.log('Installed ARM64 app and native/compatibility document tools passed.');
 }
