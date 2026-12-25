@@ -176,8 +176,9 @@ For Desktop or Agent changes affecting bundled Windows document executables, the
 launchers, install locations or native build dependencies, run
 `windows-document-candidate.yml` on this repository's main branch. Use the
 reviewed Desktop and Agent commit SHAs. Attach the run link to the PR and require
-both Windows jobs to pass for that source pair before merging. Rerun after a
-change to the candidate code. Extend the installed smoke test when another
+the run to pass for that source pair before merging. It checks Windows x64;
+`windows_arm64=true` adds ARM64 when an ARM64 package is going to be shipped. Rerun
+after a change to the candidate code. Extend the installed smoke test when another
 native tool needs a different real operation.
 
 A Desktop change that only upgrades bundled kits to released versions (version,

@@ -11,6 +11,10 @@ on:
         description: Reviewed Agent commit (full SHA)
         type: string
         required: true
+      windows_arm64:
+        description: Also check the Windows ARM64 build (Windows 11 on ARM)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,9 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x64, runner: windows-2025 }
-          - { arch: arm64, runner: windows-11-arm }
+        include: ${{ fromJSON(inputs.windows_arm64 && '[{"arch":"x64","runner":"windows-2025"},{"arch":"arm64","runner":"windows-11-arm"}]' || '[{"arch":"x64","runner":"windows-2025"}]') }}
     runs-on: ${{ matrix.runner }}
     environment: release
     timeout-minutes: 120
