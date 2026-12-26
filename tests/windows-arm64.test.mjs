@@ -69,6 +69,13 @@ test('a release checks the installed kits on each Windows architecture before ke
   assert.match(release, /\n  publish-windows:\n.*\n.*\n\s+needs: \[guard, windows-x64\]/);
 });
 
+test('every installed check builds a chart once, before the suites separate', () => {
+  const smoke = fs.readFileSync('scripts/windows-installed-smoke.mjs', 'utf8');
+  const builds = [...smoke.matchAll(/\brun\(\s*chart,\s*\[\s*'build'/g)];
+  assert.equal(builds.length, 1);
+  assert.ok(builds[0].index < smoke.search(/\bif \(suite === 'documents'\)/));
+});
+
 test('both Windows candidates exercise installed tools using the release build action', () => {
   const workflow = fs.readFileSync('.github/workflows/windows-document-candidate.yml', 'utf8');
   const release = fs.readFileSync('.github/workflows/build-release.yml', 'utf8');
