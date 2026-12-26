@@ -50,7 +50,7 @@ test('candidate mode cannot publish and ARM64 remains opt-in for releases', () =
   for (const job of ['macos-arm64', 'publish-windows']) {
     assert.ok(workflow.includes(`  ${job}:\n    if: inputs.mode != 'arm64-candidate'`));
   }
-  assert.match(workflow, /if \[ "\$RELEASE_MODE" != arm64-candidate \]; then\n\s*test .*refs\/heads\/main/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.mode == 'arm64-candidate' && inputs\.desktop_ref \|\| 'refs\/heads\/main' \}\}/);
   assert.match(workflow, /test "\$\(git -C powerai-desktop rev-parse HEAD\)" = "\$DESKTOP_REF"/);
 });
 

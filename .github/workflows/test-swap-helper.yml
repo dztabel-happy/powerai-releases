@@ -17,10 +17,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-desktop
-          ref: main
+          ref: refs/heads/main
           ssh-key: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-desktop
           fetch-depth: 1
+
+      - name: Record desktop commit
+        run: git -C powerai-desktop rev-parse HEAD
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6

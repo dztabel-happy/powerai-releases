@@ -1,4 +1,5 @@
 name: Build PowerAI Release
+run-name: PowerAI ${{ inputs.version }} · ${{ inputs.mode }} · Desktop ${{ inputs.desktop_ref }} · Agent ${{ inputs.agent_ref }}
 
 on:
   workflow_dispatch:
@@ -53,6 +54,8 @@ jobs:
     steps:
       - name: Checkout release contract
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Validate release inputs
         id: inputs
@@ -63,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = main
+          test "$GITHUB_REF" = refs/heads/main
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           [[ "$DESKTOP_REF" =~ ^[0-9a-f]{40}$ ]]
           [[ "$AGENT_REF" =~ ^[0-9a-f]{40}$ ]]
@@ -138,8 +141,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-desktop
-          ref: ${{ inputs.desktop_ref }}
+          # A release fetches the main tip, which must equal the approved commit
+          # below. A candidate may be off main, so it fetches its exact commit.
+          ref: ${{ inputs.mode == 'arm64-candidate' && inputs.desktop_ref || 'refs/heads/main' }}
           ssh-key: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-desktop
           fetch-depth: 1
 
@@ -147,14 +153,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-agent
-          ref: ${{ inputs.agent_ref }}
+          ref: ${{ inputs.mode == 'arm64-candidate' && inputs.agent_ref || 'refs/heads/main' }}
           ssh-key: ${{ secrets.POWERAI_AGENT_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-agent
           fetch-depth: 1
 
       - name: Checkout release acceptance tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           path: release-tools
 
       - name: Validate immutable source commits
@@ -163,15 +171,14 @@ jobs:
           VERSION: ${{ needs.guard.outputs.version }}
           DESKTOP_REF: ${{ inputs.desktop_ref }}
           AGENT_REF: ${{ inputs.agent_ref }}
-          RELEASE_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           test "$(git -C powerai-desktop rev-parse HEAD)" = "$DESKTOP_REF"
           test "$(git -C powerai-agent rev-parse HEAD)" = "$AGENT_REF"
-          if [ "$RELEASE_MODE" != arm64-candidate ]; then
-            test "$(git -C powerai-desktop ls-remote origin refs/heads/main | cut -f1)" = "$DESKTOP_REF"
-            test "$(git -C powerai-agent ls-remote origin refs/heads/main | cut -f1)" = "$AGENT_REF"
-          fi
+          # The Agent build derives its version from the current branch name.
+          # Stay detached; --quiet keeps commit subjects out of this public log.
+          git -C powerai-desktop checkout --quiet --detach HEAD
+          git -C powerai-agent checkout --quiet --detach HEAD
           node -e "const fs=require('fs'); const file='powerai-desktop/package.json'; const value=JSON.parse(fs.readFileSync(file)); value.version=process.env.VERSION; fs.writeFileSync(file, JSON.stringify(value, null, 2)+'\n')"
 
       - &fetch-kit-sources
@@ -190,13 +197,24 @@ jobs:
 
       - name: Build unsigned Windows installer
         uses: ./release-tools/.github/actions/build-windows-installer
+        env:
+          # A candidate may predate the packaged notices; a release may not.
+          POWERAI_REQUIRE_AGENT_NOTICE: ${{ inputs.mode != 'arm64-candidate' && '1' || '' }}
         with:
           arch: ${{ matrix.arch }}
 
       - name: Verify Windows artifacts
         shell: pwsh
         working-directory: powerai-desktop
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
         run: |
+          if ($env:RELEASE_MODE -ne 'arm64-candidate') {
+            foreach ($notice in 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'bundled-powerai-agent/win32-${{ matrix.arch }}/THIRD_PARTY_NOTICES.txt') {
+              $file = "out/${{ matrix.unpacked }}/resources/$notice"
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Missing or empty $file" }
+            }
+          }
           node scripts/release/verify-native-module.mjs --app out/${{ matrix.unpacked }}/PowerAI.exe
           $installer = 'out/PowerAI-${{ needs.guard.outputs.version }}-win-${{ matrix.arch }}.exe'
           if (-not (Test-Path $installer)) { throw "Missing $installer" }
@@ -330,6 +348,7 @@ jobs:
         if: matrix.arch == 'arm64'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           path: arm64-release-tools
 
       - name: Verify ARM64 installation and document tools
@@ -492,14 +511,16 @@ jobs:
       - name: Checkout release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           path: release-tools
 
       - name: Checkout exact desktop source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-desktop
-          ref: ${{ inputs.desktop_ref }}
+          ref: refs/heads/main
           ssh-key: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-desktop
           fetch-depth: 1
 
@@ -507,8 +528,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-agent
-          ref: ${{ inputs.agent_ref }}
+          ref: refs/heads/main
           ssh-key: ${{ secrets.POWERAI_AGENT_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-agent
           fetch-depth: 1
 
@@ -521,8 +543,9 @@ jobs:
           set -euo pipefail
           test "$(git -C powerai-desktop rev-parse HEAD)" = "$DESKTOP_REF"
           test "$(git -C powerai-agent rev-parse HEAD)" = "$AGENT_REF"
-          test "$(git -C powerai-desktop ls-remote origin refs/heads/main | cut -f1)" = "$DESKTOP_REF"
-          test "$(git -C powerai-agent ls-remote origin refs/heads/main | cut -f1)" = "$AGENT_REF"
+          # Same detached, quiet state as the Windows build.
+          git -C powerai-desktop checkout --quiet --detach HEAD
+          git -C powerai-agent checkout --quiet --detach HEAD
           node -e "const fs=require('fs'); const file='powerai-desktop/package.json'; const value=JSON.parse(fs.readFileSync(file)); value.version=process.env.VERSION; fs.writeFileSync(file, JSON.stringify(value, null, 2)+'\n')"
 
       - name: Set up Bun
@@ -575,6 +598,7 @@ jobs:
           CI: "true"
           POWERAI_RELEASE_BUILD: "1"
           POWERAI_NOTARIZATION_MODE: deferred
+          POWERAI_REQUIRE_AGENT_NOTICE: "1"
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           NODE_OPTIONS: --max-old-space-size=6144
@@ -591,6 +615,9 @@ jobs:
           set -euo pipefail
           app="powerai-desktop/out/mac-arm64/PowerAI.app"
           pending="$RUNNER_TEMP/PowerAI-app-pending.zip"
+          test -s "$app/Contents/Resources/LICENSE"
+          test -s "$app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
+          test -s "$app/Contents/Resources/bundled-powerai-agent/darwin-arm64/THIRD_PARTY_NOTICES.txt"
           codesign --verify --deep --strict --verbose=2 "$app"
           node powerai-desktop/scripts/release/verify-native-module.mjs --app "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$pending"
@@ -659,6 +686,8 @@ jobs:
     steps:
       - name: Checkout release contract
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Download Windows artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -729,6 +758,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-plan
@@ -758,7 +789,8 @@ jobs:
       arch: ${{ matrix.arch }}
       target_channel: ${{ needs.guard.outputs.channel }}
       require_windows_signature: false
-    secrets: inherit
+    secrets:
+      POWERAI_DESKTOP_DEPLOY_KEY: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
 
   complete-mirror-ready:
     name: Wait for notarization and complete mirror
@@ -767,6 +799,8 @@ jobs:
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-plan
@@ -790,7 +824,8 @@ jobs:
       version: ${{ inputs.version }}
       desktop_ref: ${{ inputs.desktop_ref }}
       agent_ref: ${{ inputs.agent_ref }}
-    secrets: inherit
+    secrets:
+      POWERAI_DESKTOP_DEPLOY_KEY: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
 
   release-result:
     name: Report complete release acceptance
@@ -800,6 +835,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Download this run's compact acceptance records
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

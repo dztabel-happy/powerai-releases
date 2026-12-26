@@ -1,4 +1,5 @@
 name: Test Spreadsheet Preview
+run-name: Spreadsheet preview ${{ inputs.version }} · Desktop ${{ inputs.desktop_ref }}
 
 # The Excel line's acceptance, run against the SHIPPED Windows binary — the
 # same pattern as the updater, swap-helper and OfficeCLI acceptances: manual,
@@ -30,7 +31,7 @@ on:
         required: true
         type: string
       desktop_ref:
-        description: 'powerai-desktop ref whose harness to use (default: main)'
+        description: 'powerai-desktop harness: main (default) or an exact 40-character commit'
         required: false
         default: main
         type: string
@@ -39,8 +40,26 @@ permissions:
   contents: read
 
 jobs:
+  approve:
+    name: Approve harness source
+    runs-on: ubuntu-24.04
+    environment: release-approval
+    timeout-minutes: 5
+    steps:
+      - name: Validate inputs
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          DESKTOP_REF: ${{ inputs.desktop_ref }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]] || exit 1
+          [[ "$DESKTOP_REF" = main || "$DESKTOP_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
+
   windows-spreadsheet-preview:
     name: Drive the shipped Windows app through the spreadsheet acceptance
+    needs: approve
     runs-on: windows-2025
     environment: release
     timeout-minutes: 40
@@ -49,10 +68,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-desktop
-          ref: ${{ inputs.desktop_ref }}
+          ref: ${{ inputs.desktop_ref == 'main' && 'refs/heads/main' || inputs.desktop_ref }}
           ssh-key: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-desktop
           fetch-depth: 1
+
+      - name: Verify and record harness commit
+        shell: bash
+        env:
+          DESKTOP_REF: ${{ inputs.desktop_ref }}
+        run: |
+          set -euo pipefail
+          actual="$(git -C powerai-desktop rev-parse HEAD)"
+          [[ "$DESKTOP_REF" = main || "$actual" = "$DESKTOP_REF" ]] || exit 1
+          echo "Acceptance harness: $actual" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
@@ -74,8 +104,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          $version = '${{ inputs.version }}'
+          $version = $env:VERSION
           $asset = "PowerAI-$version-win-x64.zip"
           gh release download "v$version" --repo dztabel-happy/powerai-releases --pattern $asset --dir "$env:RUNNER_TEMP"
           Expand-Archive -Path (Join-Path $env:RUNNER_TEMP $asset) -DestinationPath (Join-Path $env:RUNNER_TEMP 'app') -Force

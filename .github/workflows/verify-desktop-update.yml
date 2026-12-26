@@ -1,4 +1,5 @@
 name: Verify PowerAI Desktop Update
+run-name: Desktop update ${{ inputs.from_version }} → ${{ inputs.to_version }} · ${{ inputs.arch }} ${{ inputs.target_channel }} · Desktop ${{ inputs.desktop_ref }}
 
 on:
   workflow_call:
@@ -28,6 +29,10 @@ on:
         description: Update channel selected by the installed source app
         required: true
         type: string
+    secrets:
+      POWERAI_DESKTOP_DEPLOY_KEY:
+        description: Supplied by the consumer job's release environment; empty in the caller
+        required: false
     outputs:
       accepted:
         description: True only after the installed update JSON passes all required checks
@@ -71,16 +76,38 @@ on:
 permissions:
   contents: read
 
+# workflow_ref names the calling workflow, so a direct run waiting for approval
+# never holds the group a release needs.
 concurrency:
-  group: powerai-update-${{ inputs.arch }}-${{ inputs.target_channel }}-${{ inputs.from_version }}-${{ inputs.to_version }}
+  group: powerai-update-${{ github.workflow_ref }}-${{ inputs.arch }}-${{ inputs.target_channel }}-${{ inputs.from_version }}-${{ inputs.to_version }}
   cancel-in-progress: false
 
 env:
   RELEASE_REPOSITORY: dztabel-happy/powerai-releases
 
 jobs:
+  authorize:
+    name: Authorize harness source
+    runs-on: ubuntu-24.04
+    # In a called workflow the github context is the caller's. Only the exact
+    # selection already approved by build-release.yml on main skips the prompt.
+    # The JSON round trip lets actionlint accept the caller's `version` input,
+    # which this workflow's own dispatch does not declare.
+    environment: ${{ github.workflow_ref == format('{0}/.github/workflows/build-release.yml@refs/heads/main', github.repository) && github.event.inputs.desktop_ref == inputs.desktop_ref && fromJSON(toJSON(github.event.inputs)).version == inputs.to_version && 'release' || 'release-approval' }}
+    timeout-minutes: 5
+    steps:
+      - name: Validate source selection
+        shell: bash
+        env:
+          DESKTOP_REF: ${{ inputs.desktop_ref }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$DESKTOP_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
+
   windows-update:
     name: Windows ${{ inputs.arch }} installed update
+    needs: authorize
     runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     environment: release
     timeout-minutes: 30
