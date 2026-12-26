@@ -50,8 +50,11 @@ jobs:
       DESKTOP_REF: ${{ inputs.desktop_ref }}
       AGENT_REF: ${{ inputs.agent_ref }}
     steps:
-      - name: Define the retained evidence directory
-        run: echo "EVIDENCE_DIR=$RUNNER_TEMP/macos-official-acceptance" >> "$GITHUB_ENV"
+      # Raw evidence stays on this runner. Only PUBLIC_RESULT leaves it.
+      - name: Define the evidence locations
+        run: |
+          echo "EVIDENCE_DIR=$RUNNER_TEMP/macos-official-acceptance" >> "$GITHUB_ENV"
+          echo "PUBLIC_RESULT=$RUNNER_TEMP/public-acceptance/execution.json" >> "$GITHUB_ENV"
 
       - name: Checkout acceptance tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -93,6 +96,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Verify and run the official notarized package
+        id: runtime
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,28 +107,33 @@ jobs:
             "--desktop-dir=$GITHUB_WORKSPACE/powerai-desktop" "--output=$EVIDENCE_DIR"
 
       - name: Summarize the actual acceptance scope
+        id: public_result
         if: always()
         shell: bash
         run: |
+          status=0
+          node release-tools/scripts/public-acceptance.mjs summarize macos-official \
+            "$EVIDENCE_DIR" "$PUBLIC_RESULT" "${{ steps.runtime.outcome }}" || status=$?
           {
             printf '### Official Mac package runtime acceptance\n\n'
             printf 'Version: `%s`; Desktop: `%s`; Agent: `%s`.\n\n' "$VERSION" "$DESKTOP_REF" "$AGENT_REF"
             printf 'This runs the published signed package through spreadsheet preview, save and lifecycle checks. It is not Mac automatic-update acceptance or a real-model/Agent conversation.\n\n'
-            if [ -f "$EVIDENCE_DIR/execution.json" ]; then
+            if grep -qx 'published=true' "$GITHUB_OUTPUT"; then
               printf '\x60\x60\x60json\n'
-              cat "$EVIDENCE_DIR/execution.json"
+              cat "$PUBLIC_RESULT"
               printf '\x60\x60\x60\n'
             else
-              printf 'Acceptance did not produce execution evidence; it has not passed.\n'
+              printf 'Acceptance did not produce an execution summary; it has not passed.\n'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Retain official package acceptance evidence
-        if: always()
+        if: always() && steps.public_result.outputs.published == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: macos-official-acceptance-${{ inputs.version }}
-          path: ${{ runner.temp }}/macos-official-acceptance/
+          path: ${{ runner.temp }}/public-acceptance/execution.json
           retention-days: 90
           if-no-files-found: error
 
@@ -133,5 +142,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.accepted == true' "$EVIDENCE_DIR/execution.json" >/dev/null
+          jq -e '.accepted == true' "$PUBLIC_RESULT" >/dev/null
           echo 'accepted=true' >> "$GITHUB_OUTPUT"

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 // Run the unchanged Desktop preview harness against a published, notarized app.
-// Downloads and the disposable profile stay outside the retained evidence tree.
+// The output directory holds raw evidence and stays on the runner; the workflow
+// publishes only the fields that public-acceptance.mjs selects from execution.json.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +13,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const repository = "dztabel-happy/powerai-releases";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+export const acceptanceScope =
+  "Official signed Mac package spreadsheet runtime acceptance; not a Mac automatic update or a real-model/Agent conversation. External-link/image parts and marker persistence are checked, not arbitrary OOXML byte identity.";
+export const macPayloadNames = [
+  "Contents/MacOS/PowerAI",
+  "Contents/Resources/app.asar",
+  "Contents/Resources/bundled-powerai-agent/darwin-arm64/powerai-agent",
+];
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -331,8 +339,7 @@ export async function verifyMacosRelease(options) {
     desktopCommit: options["desktop-ref"],
     agentCommit: options["agent-ref"],
     commands: [],
-    scope:
-      "Official signed Mac package spreadsheet runtime acceptance; not a Mac automatic update or a real-model/Agent conversation. External-link/image parts and marker persistence are checked, not arbitrary OOXML byte identity.",
+    scope: acceptanceScope,
   };
   const save = () => writeJson(path.join(evidenceDir, "execution.json"), result);
   const run = async (name, command, args, extra = {}) => {
@@ -342,11 +349,7 @@ export async function verifyMacosRelease(options) {
   };
   const payloadHashes = () =>
     Object.fromEntries(
-      [
-        "Contents/MacOS/PowerAI",
-        "Contents/Resources/app.asar",
-        "Contents/Resources/bundled-powerai-agent/darwin-arm64/powerai-agent",
-      ].map((name) => {
+      macPayloadNames.map((name) => {
         const file = path.join(app, name);
         assert(
           fs.realpathSync(file).startsWith(`${app}/`) && fs.statSync(file).isFile(),
@@ -594,21 +597,28 @@ export async function verifyMacosRelease(options) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [command, ...args] = process.argv.slice(2);
+  let running = false;
   try {
-    const [command, ...args] = process.argv.slice(2);
     assert(
       command === "validate" || command === "run",
       "Usage: verify-macos-release.mjs validate|run --version=… --desktop-ref=… --agent-ref=… --desktop-dir=… --output=…",
     );
     const options = parseOptions(args);
-    if (command === "run") await verifyMacosRelease(options);
+    running = command === "run";
+    if (running) await verifyMacosRelease(options);
     console.log(
       command === "run"
         ? "Official Mac runtime acceptance passed."
         : "Mac acceptance inputs are valid.",
     );
   } catch (error) {
-    console.error(error.message);
+    // Runtime errors can quote command output and paths; the log is public.
+    console.error(
+      running
+        ? "Official Mac runtime acceptance did not pass. See the public execution summary."
+        : error.message,
+    );
     process.exitCode = 1;
   }
 }

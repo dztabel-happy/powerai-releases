@@ -204,8 +204,8 @@ jobs:
 
       # Promoted back to a blocking gate after the agreed two consecutive
       # green advisory runs (v0.1.34-dev.26 and dev.27). A failure here now
-      # stops the release; the evidence artifact below carries the state
-      # snapshot, screenshot and app log for diagnosis.
+      # stops the release. Driver output and evidence stay on this runner; the
+      # artifact below is a new file holding only known status fields.
       - name: Verify packaged spreadsheet preview budget
         id: spreadsheet_budget
         shell: pwsh
@@ -215,16 +215,25 @@ jobs:
           $evidenceDir = Join-Path $env:RUNNER_TEMP 'spreadsheet-preview-budget-windows${{ matrix.evidence_suffix }}'
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
           $evidence = Join-Path $evidenceDir 'evidence.json'
-          bun tests/manual/spreadsheet-preview-budget/verify.ts "--executable=$executable" "--evidence=$evidence"
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/spreadsheet.log" bun tests/manual/spreadsheet-preview-budget/verify.ts "--executable=$executable" "--evidence=$evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Summarize spreadsheet preview evidence
+        id: spreadsheet_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize spreadsheet-preview-budget "$env:RUNNER_TEMP/spreadsheet-preview-budget-windows${{ matrix.evidence_suffix }}" "$env:RUNNER_TEMP/public-acceptance/spreadsheet-preview-budget.json" "${{ steps.spreadsheet_budget.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain spreadsheet preview evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.spreadsheet_status.outputs.published == 'true'
         with:
           name: spreadsheet-preview-budget-windows${{ matrix.evidence_suffix }}
           if-no-files-found: warn
           retention-days: 90
-          path: ${{ runner.temp }}/spreadsheet-preview-budget-windows${{ matrix.evidence_suffix }}/
+          path: ${{ runner.temp }}/public-acceptance/spreadsheet-preview-budget.json
 
       - name: Check real model image credentials
         id: image_credentials
@@ -246,6 +255,7 @@ jobs:
           }
 
       - name: Verify packaged real model image turn
+        id: image_model
         if: steps.image_credentials.outputs.available == 'true'
         timeout-minutes: 5
         shell: pwsh
@@ -255,23 +265,26 @@ jobs:
         run: |
           $agent = (Resolve-Path 'out/${{ matrix.unpacked }}/resources/bundled-powerai-agent/win32-${{ matrix.arch }}/powerai-agent.exe').Path
           $evidence = Join-Path $env:RUNNER_TEMP 'image-model-smoke-windows${{ matrix.evidence_suffix }}/evidence.json'
-          bun tests/manual/image-model-smoke/verify.ts "--agent=$agent" "--evidence=$evidence"
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/image-model.log" bun tests/manual/image-model-smoke/verify.ts "--agent=$agent" "--evidence=$evidence"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'Image model smoke: PASSED — all four image codes verified.' >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Summarize real model image evidence
+        id: image_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize image-model-smoke "$env:RUNNER_TEMP/image-model-smoke-windows${{ matrix.evidence_suffix }}" "$env:RUNNER_TEMP/public-acceptance/image-model-smoke.json" "${{ steps.image_model.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain real model image evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.image_status.outputs.published == 'true'
         with:
           name: image-model-smoke-windows${{ matrix.evidence_suffix }}
           if-no-files-found: warn
           retention-days: 90
-          path: |
-            ${{ runner.temp }}/image-model-smoke-windows${{ matrix.evidence_suffix }}/evidence.json
-            ${{ runner.temp }}/image-model-smoke-windows${{ matrix.evidence_suffix }}/config.json
-            ${{ runner.temp }}/image-model-smoke-windows${{ matrix.evidence_suffix }}/run-config.json
-            ${{ runner.temp }}/image-model-smoke-windows${{ matrix.evidence_suffix }}/events.json
-            ${{ runner.temp }}/image-model-smoke-windows${{ matrix.evidence_suffix }}/stderr.log
+          path: ${{ runner.temp }}/public-acceptance/image-model-smoke.json
 
       # Failure continuity acceptance drives the packaged Desktop and its bundled
       # Agent through injected provider/runtime/desktop/disk failures and checks
@@ -280,8 +293,8 @@ jobs:
       # credential and the harness shipped with the desktop commit. Promoted to
       # a blocking gate after three consecutive green advisory runs (the
       # v0.1.39-dev.10, dev.11 and dev.12 builds), like the spreadsheet budget
-      # lane above: a failure here now stops the release, and the evidence
-      # artifact below carries every case's state for diagnosis.
+      # lane above: a failure here now stops the release, and the status
+      # artifact below names every case and the check that did not hold.
       - name: Check failure continuity acceptance prerequisites
         id: failure_continuity
         shell: pwsh
@@ -320,6 +333,7 @@ jobs:
           path: arm64-release-tools
 
       - name: Verify ARM64 installation and document tools
+        id: arm64_install
         if: matrix.arch == 'arm64'
         shell: pwsh
         run: |
@@ -334,8 +348,9 @@ jobs:
           node release-tools/scripts/windows-installed-smoke.mjs "powerai-desktop/out/PowerAI-${{ needs.guard.outputs.version }}-win-x64.exe" "$env:RUNNER_TEMP/x64-install" x64 documents
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Success implies the record was written; a failed check reports it.
       - name: Retain ARM64 architecture evidence
-        if: always() && matrix.arch == 'arm64'
+        if: always() && matrix.arch == 'arm64' && (steps.arm64_install.outcome == 'success' || steps.arm64_install.outputs.published == 'true')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: arm64-install-evidence
@@ -343,13 +358,15 @@ jobs:
           if-no-files-found: warn
           path: ${{ runner.temp }}/arm64-install/evidence.json
 
-      - name: Record ARM64 installer crash details
+      # Event messages carry machine paths and module data; only count them here.
+      - name: Record ARM64 installer crash counts
         if: failure() && matrix.arch == 'arm64'
         shell: pwsh
         run: |
-          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-15); Id=1000,1001} -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,Message
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-15); Id=1000,1001} -ErrorAction SilentlyContinue | Group-Object Id | ForEach-Object { Write-Host "Application event $($_.Name): $($_.Count)" }
 
       - name: Verify packaged titlebar and panel layout
+        id: titlebar
         timeout-minutes: 15
         shell: pwsh
         working-directory: powerai-desktop
@@ -358,21 +375,29 @@ jobs:
         run: |
           $env:POWERAI_BINARY = (Resolve-Path 'out/${{ matrix.unpacked }}/PowerAI.exe').Path
           $env:PANEL_ACCEPTANCE_OUT = Join-Path $env:RUNNER_TEMP 'titlebar-windows${{ matrix.evidence_suffix }}'
-          node --import tsx tests/manual/layout-panel-system/drive-titlebar.ts
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/titlebar.log" node --import tsx tests/manual/layout-panel-system/drive-titlebar.ts
           if ($LASTEXITCODE -ne 0) {
             'Titlebar layout: FAILED — publication is blocked; see titlebar-windows${{ matrix.evidence_suffix }}.' >> $env:GITHUB_STEP_SUMMARY
             exit $LASTEXITCODE
           }
           'Titlebar layout: PASSED — home, conversation, sidebar animation and extensions on native Windows.' >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Summarize titlebar layout evidence
+        id: titlebar_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize titlebar "$env:RUNNER_TEMP/titlebar-windows${{ matrix.evidence_suffix }}" "$env:RUNNER_TEMP/public-acceptance/titlebar.json" "${{ steps.titlebar.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain titlebar layout evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.titlebar_status.outputs.published == 'true'
         with:
           name: titlebar-windows${{ matrix.evidence_suffix }}
           if-no-files-found: warn
           retention-days: 90
-          path: ${{ runner.temp }}/titlebar-windows${{ matrix.evidence_suffix }}/
+          path: ${{ runner.temp }}/public-acceptance/titlebar.json
 
       - name: Verify packaged failure continuity
         id: failure_continuity_matrix
@@ -387,34 +412,42 @@ jobs:
         run: |
           $executable = (Resolve-Path 'out/${{ matrix.unpacked }}/PowerAI.exe').Path
           $evidence = Join-Path $env:RUNNER_TEMP 'failure-continuity-windows${{ matrix.evidence_suffix }}'
-          node --import tsx tests/manual/failure-continuity/matrix.ts "--app=$executable" "--evidence=$evidence" --workers=2
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/failure-continuity.log" node --import tsx tests/manual/failure-continuity/matrix.ts "--app=$executable" "--evidence=$evidence" --workers=2
           if ($LASTEXITCODE -ne 0) {
-            "Failure continuity: FAILED — the release stops here; see the failure-continuity-windows${{ matrix.evidence_suffix }} artifact, matrix.json lists every case." >> $env:GITHUB_STEP_SUMMARY
+            "Failure continuity: FAILED — the release stops here; the failure-continuity-windows${{ matrix.evidence_suffix }} artifact lists every case and the check that did not hold." >> $env:GITHUB_STEP_SUMMARY
             exit $LASTEXITCODE
           }
           'Failure continuity: PASSED — packaged Windows matrix green.' >> $env:GITHUB_STEP_SUMMARY
 
       # A timed-out or crashed case can leave product processes holding files
       # under the evidence directory; stop only those (matched by command
-      # line, never by bare name) so the upload cannot fail on a locked file.
+      # line, never by bare name) so the summary can read every case record.
       - name: Release failure continuity evidence locks
         if: always() && steps.failure_continuity.outputs.available == 'true'
         shell: pwsh
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'failure-continuity-windows${{ matrix.evidence_suffix }}'
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match [regex]::Escape($evidence) } | ForEach-Object {
-            Write-Host "Stopping leftover process $($_.ProcessId): $($_.Name)"
+            Write-Host 'Stopping a leftover acceptance process.'
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Summarize failure continuity evidence
+        id: continuity_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize failure-continuity "$env:RUNNER_TEMP/failure-continuity-windows${{ matrix.evidence_suffix }}" "$env:RUNNER_TEMP/public-acceptance/failure-continuity.json" "${{ steps.failure_continuity_matrix.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain failure continuity evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.continuity_status.outputs.published == 'true'
         with:
           name: failure-continuity-windows${{ matrix.evidence_suffix }}
           if-no-files-found: warn
           retention-days: 90
-          path: ${{ runner.temp }}/failure-continuity-windows${{ matrix.evidence_suffix }}/
+          path: ${{ runner.temp }}/public-acceptance/failure-continuity.json
 
       - name: Require complete packaged acceptance evidence
         shell: pwsh

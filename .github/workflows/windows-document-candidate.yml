@@ -119,6 +119,7 @@ jobs:
           architecture: ${{ matrix.arch }}
 
       - name: Install and verify bundled document tools
+        id: installed_tools
         shell: pwsh
         run: |
           $version = (Get-Content powerai-desktop/package.json -Raw | ConvertFrom-Json).version
@@ -127,7 +128,7 @@ jobs:
           "Windows ${{ matrix.arch }} passed the installed document and bundled kit checks. Desktop ${{ inputs.desktop_ref }}, Agent ${{ inputs.agent_ref }}." >> $env:GITHUB_STEP_SUMMARY
 
       - name: Retain failed installed-tool diagnostic
-        if: failure()
+        if: failure() && steps.installed_tools.outputs.published == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: document-tools-failure-${{ matrix.arch }}

@@ -77,5 +77,5 @@ test('both Windows candidates exercise installed tools using the release build a
   assert.match(workflow, /windows-installed-smoke\.mjs .*matrix\.arch.* documents/);
   assert.match(workflow, /contents: read/);
   assert.doesNotMatch(workflow, /contents: write|gh release|POWERAI_SMOKE_API_KEY/);
-  assert.match(workflow, /if: failure\(\)\s+uses: actions\/upload-artifact/);
+  assert.match(workflow, /if: failure\(\) && steps\.installed_tools\.outputs\.published == 'true'\s+uses: actions\/upload-artifact/);
 });

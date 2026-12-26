@@ -18,17 +18,21 @@ fs.mkdirSync(root, { recursive: true });
 const cwd = path.join(root, 'workspace');
 fs.mkdirSync(cwd, { recursive: true });
 const env = { ...process.env, OFFICECLI_SKIP_UPDATE: '1' };
-const evidence = { passed: false, platform: process.platform, arch: process.arch, commands: [] };
-process.once('uncaughtException', (error) => {
-  fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ ...evidence, error: error.message }, null, 2));
-  console.error(error);
+const evidence = { passed: false, platform: process.platform, arch: process.arch, phase: 'install', commands: [] };
+// The evidence file and this log are public. Errors quote tool output and paths,
+// so a failure records only the fixed phase and the last command's exit code.
+process.once('uncaughtException', () => {
+  fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify(evidence, null, 2));
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'published=true\n');
+  const last = evidence.commands.at(-1);
+  console.error(`Installed ${arch} check failed in phase ${evidence.phase}; last command: ${last ? `${last.executable} ${last.command} exited ${last.exitCode}` : 'none'}.`);
   process.exitCode = 1;
 });
 function run(file, args, options = {}) {
   const started = Date.now();
   const result = spawnSync(file, args, { cwd, env, encoding: 'utf8', timeout: 180_000, windowsHide: true, ...options });
   evidence.commands.push({ executable: path.basename(file), command: args[0], exitCode: result.status, elapsedMs: Date.now() - started });
-  assert.equal(result.status, 0, `${path.basename(file)} failed: ${result.error?.message ?? ''}\n${result.stdout}\n${result.stderr}`);
+  assert.equal(result.status, 0, `${path.basename(file)} failed`);
   return result.stdout;
 }
 function machine(file) {
@@ -45,6 +49,7 @@ function machine(file) {
 }
 const installed = path.join(root, 'installed');
 run(path.resolve(installer), ['/S', `/D=${installed}`]);
+evidence.phase = 'architecture';
 const app = path.join(installed, 'PowerAI.exe');
 assert.equal(machine(app), nativeMachine, 'Electron must match the target architecture');
 const resources = path.join(installed, 'resources');
@@ -55,6 +60,7 @@ assert.equal(machine(docx), nativeMachine, 'DocxKit launcher must match the targ
 assert.equal(machine(path.join(path.dirname(docx), 'engine', 'docx-kit.exe')), 0x8664, 'Expected the pinned x64 DocxKit engine');
 // Every kit pinned by the checked-out Desktop must start and report its pinned version.
 // A kit built from source must also come from the pinned commit.
+evidence.phase = 'kit-versions';
 const { KITS } = createRequire(import.meta.url)(path.resolve('powerai-desktop/scripts/prepareBundledKits.js'));
 for (const { id, binary: name, version, source, platformPackages } of KITS) {
   if (!(source?.targets ?? platformPackages)[`win32-${arch}`]) continue;
@@ -66,6 +72,7 @@ for (const { id, binary: name, version, source, platformPackages } of KITS) {
   }
   console.log(`Installed ${id} ${version} ${source ? `was built from ${source.commit}` : 'starts'}.`);
 }
+evidence.phase = 'word';
 const marker = 'PowerAI installed Word check';
 fs.writeFileSync(path.join(cwd, 'content.md'), `# Document tool check\n\n${marker}\n`);
 run(docx, ['build', 'content.md', '--out', 'word', '--filename', 'generated.docx']);
@@ -76,6 +83,7 @@ const wordText = run('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
 assert.ok(wordText.includes(marker), 'Generated Word document must contain the source text');
 evidence.wordCreated = true;
 
+evidence.phase = 'skills';
 // Inspect the installed skill catalog so this gate also supports older candidates.
 const skillDir = path.join(resources, 'app.asar', 'skills');
 const nodeEnv = { env: { ...env, ELECTRON_RUN_AS_NODE: '1' } };
@@ -85,6 +93,7 @@ const installedSkills = JSON.parse(run(app, ['-e',
 ], nodeEnv));
 const includesKit = (id, skill) => installedSkills.includes(skill) || fs.existsSync(path.join(resources, `bundled-${id}`));
 if (includesKit('wwtpfin', 'wwtpfin-consulting-core')) {
+  evidence.phase = 'finance';
   const finance = binary('wwtpfin', 'wwtp-fin');
   assert.equal(machine(finance), 0x8664, 'WWTP-Fin ships the upstream Windows x64 program');
   const example = path.join(skillDir, 'wwtpfin-consulting-core', 'examples', 'minimal_complete');
@@ -100,7 +109,8 @@ if (includesKit('wwtpfin', 'wwtpfin-consulting-core')) {
   console.log('Installed WWTP-Fin built and verified its bundled project example.');
 }
 if (KITS.find(({ id }) => id === 'diagramkit')?.source || includesKit('diagramkit', 'diagramkit')) {
-  assert.ok(installedSkills.includes('diagramkit'), 'DiagramKit must be present in the installed skill catalog');
+  evidence.phase = 'diagram';
+  assert.ok(installedSkills.includes('diagramkit'),'DiagramKit must be present in the installed skill catalog');
   const diagram = binary('diagramkit', 'diagramkit');
   assert.equal(machine(diagram), nativeMachine, 'DiagramKit must match the target architecture');
   const spec = path.join(path.dirname(diagram), 'resources', 'skills', 'diagramkit', 'examples', 'performance-payment.json');
@@ -111,6 +121,7 @@ if (KITS.find(({ id }) => id === 'diagramkit')?.source || includesKit('diagramki
   evidence.diagramVerified = true;
   console.log('Installed DiagramKit rendered SVG, PNG and PDF and verified the source.');
 }
+evidence.phase = 'excel';
 const excel = binary('excelkit', 'excel-kit');
 fs.writeFileSync(path.join(cwd, 'workbook.json'), JSON.stringify({
   create: { sheets: ['Check'] }, output: 'workbook.xlsx',
@@ -122,12 +133,14 @@ assert.deepEqual(cells.ranges[0].rows, [[19, 23, { f: '=SUM(A1:B1)', v: 42, s: '
 console.log('Installed ExcelKit created a workbook and read its formula result back.');
 
 if (suite === 'documents') {
+  evidence.phase = 'pdf';
   const pdfTool = path.join(path.dirname(docx), 'figure-settling', 'pdftotext.exe');
   assert.equal(machine(pdfTool), nativeMachine, 'pdftotext must match the target architecture');
   const fixture = fileURLToPath(new URL('../tests/fixtures/document-tools.pdf', import.meta.url));
   assert.equal(run(pdfTool, ['-enc', 'UTF-8', fixture, '-']).trim(), 'PowerAI PDF extraction check');
   console.log('Installed Word generation and PDF text extraction passed.');
 } else {
+  evidence.phase = 'office-tools';
   const office = binary('officecli', 'officecli');
   assert.equal(machine(office), 0xaa64, 'OfficeCLI must be ARM64');
   run(office, ['create', 'office.docx']);

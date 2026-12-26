@@ -127,12 +127,9 @@ jobs:
             continue
           fi
           if [ "$status" = 'Invalid' ]; then
-            xcrun notarytool log "$submission_id" \
-              --key "$APPLE_API_KEY_PATH" \
-              --key-id "$APPLE_API_KEY_ID" \
-              --issuer "$APPLE_API_KEY_ISSUER" \
-              "$RUNNER_TEMP/pending/notary-log.json"
-            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/pending/notary-log.json" --clobber
+            # Apple's log lists package contents. The submission id is enough
+            # for a maintainer to read it with the team's own credentials.
+            echo "Notarization returned Invalid for submission $submission_id" >&2
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "PowerAI $tag (notarization failed)"
             drop_marker
             exit 1
@@ -250,14 +247,8 @@ jobs:
             --output-format json > "$RUNNER_TEMP/dmg-notary.json"
           dmg_status="$(node -e "const value=require(process.argv[1]); process.stdout.write(value.status)" "$RUNNER_TEMP/dmg-notary.json")"
           if [ "$dmg_status" != 'Accepted' ]; then
-            xcrun notarytool log \
-              "$(node -e "const value=require(process.argv[1]); process.stdout.write(value.id)" "$RUNNER_TEMP/dmg-notary.json")" \
-              --key "$APPLE_API_KEY_PATH" \
-              --key-id "$APPLE_API_KEY_ID" \
-              --issuer "$APPLE_API_KEY_ISSUER" \
-              "$RUNNER_TEMP/dmg-notary-log.json" || true
-            cat "$RUNNER_TEMP/dmg-notary-log.json" || true
-            echo "Disk image notarization returned $dmg_status" >&2
+            dmg_submission_id="$(node -e "const value=require(process.argv[1]); process.stdout.write(value.id)" "$RUNNER_TEMP/dmg-notary.json")"
+            echo "Disk image notarization returned $dmg_status for submission $dmg_submission_id" >&2
             exit 1
           fi
           xcrun stapler staple "$RUNNER_TEMP/final-mac/PowerAI-$VERSION-mac-arm64.dmg"

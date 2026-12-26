@@ -59,6 +59,12 @@ jobs:
         with:
           bun-version: 1.3.13
 
+      - name: Checkout public acceptance tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: release-tools
+
       - name: Install harness dependencies
         shell: pwsh
         working-directory: powerai-desktop
@@ -77,27 +83,51 @@ jobs:
           if (-not $exe) { throw "PowerAI.exe not found in $asset" }
           "POWERAI_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      # Driver output, evidence and screenshots stay on this runner; the
+      # artifact below holds only known status fields.
       - name: Run the spreadsheet acceptance against the shipped binary
+        id: budget
         shell: pwsh
         working-directory: powerai-desktop
         run: |
           $evidenceDir = Join-Path $env:RUNNER_TEMP 'spreadsheet-preview-acceptance'
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
-          bun tests/manual/spreadsheet-preview-budget/verify.ts "--executable=$env:POWERAI_EXE" "--evidence=$(Join-Path $evidenceDir 'evidence.json')"
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/spreadsheet.log" bun tests/manual/spreadsheet-preview-budget/verify.ts "--executable=$env:POWERAI_EXE" "--evidence=$(Join-Path $evidenceDir 'evidence.json')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run the preview fidelity acceptance against the shipped binary
+        id: fidelity
         shell: pwsh
         working-directory: powerai-desktop
         run: |
           $evidenceDir = Join-Path $env:RUNNER_TEMP 'spreadsheet-preview-acceptance'
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
-          bunx tsx tests/manual/spreadsheet-preview-fidelity/drive.ts "--executable=$env:POWERAI_EXE" "--evidence=$(Join-Path $evidenceDir 'fidelity.json')" "--out=$(Join-Path $evidenceDir 'fidelity-shots')"
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/fidelity.log" bun x tsx tests/manual/spreadsheet-preview-fidelity/drive.ts "--executable=$env:POWERAI_EXE" "--evidence=$(Join-Path $evidenceDir 'fidelity.json')" "--out=$(Join-Path $evidenceDir 'fidelity-shots')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Summarize spreadsheet acceptance evidence
+        id: budget_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize spreadsheet-preview-budget "$env:RUNNER_TEMP/spreadsheet-preview-acceptance" "$env:RUNNER_TEMP/public-acceptance/spreadsheet-preview-budget.json" "${{ steps.budget.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Summarize preview fidelity evidence
+        id: fidelity_status
+        if: always()
+        shell: pwsh
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize spreadsheet-preview-fidelity "$env:RUNNER_TEMP/spreadsheet-preview-acceptance" "$env:RUNNER_TEMP/public-acceptance/spreadsheet-preview-fidelity.json" "${{ steps.fidelity.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain acceptance evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.budget_status.outputs.published == 'true' && steps.fidelity_status.outputs.published == 'true'
         with:
           name: spreadsheet-preview-acceptance-${{ inputs.version }}
           if-no-files-found: warn
           retention-days: 7
-          path: ${{ runner.temp }}/spreadsheet-preview-acceptance/
+          path: |
+            ${{ runner.temp }}/public-acceptance/spreadsheet-preview-budget.json
+            ${{ runner.temp }}/public-acceptance/spreadsheet-preview-fidelity.json
