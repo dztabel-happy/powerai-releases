@@ -170,6 +170,54 @@ macOS 每次发布必须满足：Developer ID 签名（`codesign --verify --deep
   `finalize-notarization`，且必须活过 Apple 的排队时间。本自动发布链的来源计划、验收结果、诊断和截图证据保留 90 天。
 - 清理 Actions 中间产物不得删除 Release 资产，也不得改变已发布版本。
 
+## macOS recovery trust boundary
+
+`notary-state.json` and `release-provenance.json` are replaceable release assets, so
+`finalize-notarization` only uses them to find a build. Before any private checkout,
+`scripts/notary-handoff.mjs` requires GitHub's record of a `build-release.yml` run on
+main with one attempt whose guard, approval and macOS jobs all succeeded, and the
+release plan and signed app those jobs uploaded. The run itself may still be in
+progress, because it waits for the finalizer. Once Apple has answered, the marker
+must equal the state file uploaded with the signed app.
+
+Only a verified rejection or a proven expiry changes the release and drops its marker.
+Apple's `Invalid` and `Rejected` both count as a rejection, and both require that same
+match with the signed app's state file before any cleanup.
+A mismatch or a failed request changes nothing: other pending releases continue, the
+run ends red, and the next poll tries again. A persistent mismatch needs a maintainer
+to inspect the marker. No approval prompt is added to scheduled recovery.
+
+Renaming the guard, approval or macOS job in `build-release.yml`, or changing the
+`macos-pending` retention, requires the same change in `notary-handoff.mjs`.
+
+### Interrupted macOS publication
+
+The finalizer refuses a release whose provenance already lists all five macOS assets
+while `notary-state.json` remains: an earlier run stopped after publishing. This says
+nothing about whether the files are intact. Nothing is changed automatically, and
+polls stay red until a maintainer finishes these steps:
+
+1. Check that no finalizer run is active. Compare the version, both source commits and
+   build URL in `release-provenance.json` with the build run's `release-plan` artifact.
+2. Download every asset the provenance lists, Windows included. Each SHA-256 must equal
+   both the provenance entry and the digest GitHub shows for that asset.
+3. If anything is missing or different, stop. Keep the marker, do not replace assets,
+   and ship a fix under a higher version.
+4. If everything matches, delete only the `notary-state.json` asset. Then correct the
+   release notes to say that macOS arm64 is signed and notarized.
+5. Run `verify-macos-release.yml` with that version and those commits. It checks the
+   signature, notarization and runtime, and refuses to run while the marker exists. If
+   it fails, stop distribution and ship a higher version.
+6. Use "Re-run failed jobs" on the original build to refresh its final result, never
+   "Re-run all jobs", which stops because the tag exists. If a newer release has since
+   replaced it in the channel, that result stays failed; keep the step 5 run as evidence.
+
+If `release-provenance.json` itself is missing, for example because its replacement
+upload was interrupted, the finalizer also refuses and changes nothing. Preserve the
+release, its assets and the marker until a maintainer has verified them against the
+approved build run and its `release-plan`. There is no automatic repair, and the steps
+above do not apply without a provenance file to compare against.
+
 ## Pre-merge Windows document tools check
 
 For Desktop or Agent changes affecting bundled Windows document executables, their

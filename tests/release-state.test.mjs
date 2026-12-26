@@ -231,15 +231,11 @@ test("release workflows keep private source and credentials behind manual releas
   // It finds work by the marker asset, not by a draft release.
   assert.match(finalize, /index\("notary-state\.json"\)/);
   assert.doesNotMatch(finalize, /select\(\.draft == true/);
-  // It fetches the submitted app from the build run that produced it.
-  assert.match(finalize, /gh run download "\$BUILD_RUN_ID"/);
-  // The artifact carries its own notary-state.json; extracting it over the
-  // marker downloaded from the release would fail the run and, before this
-  // was separated, be misread as an expired artifact.
-  assert.match(finalize, /artifact_dir="\$RUNNER_TEMP\/submitted"/);
-  assert.doesNotMatch(finalize, /gh run download[^\n]*RUNNER_TEMP\/pending/);
-  // Expiry is what the API says, not any download failure.
-  assert.match(finalize, /actions\/runs\/\$BUILD_RUN_ID\/artifacts/);
+  // The submitted app comes from the authenticated build run by artifact id,
+  // never by name. Its notary-state.json stays apart from the marker so the
+  // two can be compared. notary-handoff.test.mjs covers expiry and mismatches.
+  assert.match(finalize, /notary-handoff\.mjs bind "\$handoff"/);
+  assert.doesNotMatch(finalize, /gh run download/);
   // macOS appends to a published release: it must never restage or re-upload
   // the Windows assets, and must not re-assert the release pointer.
   assert.match(finalize, /scripts\/macos-release\.mjs prepare/);
