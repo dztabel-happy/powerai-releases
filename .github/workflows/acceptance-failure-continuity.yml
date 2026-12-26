@@ -1,4 +1,5 @@
 name: Acceptance - packaged Windows verification
+run-name: Packaged Windows ${{ inputs.suite }} · Desktop ${{ inputs.desktop_ref }} · Agent ${{ inputs.agent_ref }}
 
 # Builds the unsigned Windows package for exact desktop/agent commits and runs a
 # packaged acceptance suite (failure continuity matrix or document capabilities)
@@ -47,11 +48,11 @@ env:
   BUN_VERSION: 1.3.13
 
 jobs:
-  windows-x64:
-    name: Build and verify Windows x64
-    runs-on: windows-2025
-    environment: release
-    timeout-minutes: 150
+  approve:
+    name: Approve source commits
+    runs-on: ubuntu-24.04
+    environment: release-approval
+    timeout-minutes: 5
     steps:
       - name: Validate inputs
         shell: bash
@@ -61,16 +62,25 @@ jobs:
           WORKERS: ${{ inputs.workers }}
         run: |
           set -euo pipefail
-          [[ "$DESKTOP_REF" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$AGENT_REF" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$WORKERS" =~ ^[12]$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$DESKTOP_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$AGENT_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$WORKERS" =~ ^[12]$ ]] || exit 1
 
+  windows-x64:
+    name: Build and verify Windows x64
+    needs: approve
+    runs-on: windows-2025
+    environment: release
+    timeout-minutes: 150
+    steps:
       - name: Checkout exact desktop source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dztabel-happy/powerai-desktop
           ref: ${{ inputs.desktop_ref }}
           ssh-key: ${{ secrets.POWERAI_DESKTOP_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-desktop
           fetch-depth: 1
 
@@ -80,12 +90,14 @@ jobs:
           repository: dztabel-happy/powerai-agent
           ref: ${{ inputs.agent_ref }}
           ssh-key: ${{ secrets.POWERAI_AGENT_DEPLOY_KEY }}
+          persist-credentials: false
           path: powerai-agent
           fetch-depth: 1
 
       - name: Checkout release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           path: release-tools
 
       - name: Validate exact commits
@@ -94,8 +106,11 @@ jobs:
           DESKTOP_REF: ${{ inputs.desktop_ref }}
           AGENT_REF: ${{ inputs.agent_ref }}
           SUITE: ${{ inputs.suite }}
+          CASES: ${{ inputs.cases }}
         run: |
           set -euo pipefail
+          # Both values become paths below, so accept only known ones.
+          node release-tools/scripts/public-acceptance.mjs validate "$SUITE" "$CASES"
           test "$(git -C powerai-desktop rev-parse HEAD)" = "$DESKTOP_REF"
           test "$(git -C powerai-agent rev-parse HEAD)" = "$AGENT_REF"
           test -f "powerai-desktop/tests/manual/${SUITE}/$([ "$SUITE" = failure-continuity ] && echo matrix.ts || echo verify.ts)"
@@ -138,6 +153,7 @@ jobs:
           node-version: 22
 
       - name: Verify packaged acceptance suite
+        id: suite
         timeout-minutes: 75
         shell: pwsh
         working-directory: powerai-desktop
@@ -156,9 +172,10 @@ jobs:
           } else {
             $arguments = @('--import', 'tsx', "tests/manual/$env:SUITE/verify.ts", "--app=$executable", "--evidence=$evidence")
           }
-          node @arguments
+          # Driver output stays on this runner because the log is public.
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/acceptance.log" node @arguments
           if ($LASTEXITCODE -ne 0) {
-            "$env:SUITE acceptance: FAILED - see the failure-continuity-windows artifact." >> $env:GITHUB_STEP_SUMMARY
+            "$env:SUITE acceptance: FAILED - see the status in the failure-continuity-windows artifact." >> $env:GITHUB_STEP_SUMMARY
             exit $LASTEXITCODE
           }
           "$env:SUITE acceptance: PASSED on the packaged Windows build." >> $env:GITHUB_STEP_SUMMARY
@@ -169,16 +186,27 @@ jobs:
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'failure-continuity-windows'
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match [regex]::Escape($evidence) } | ForEach-Object {
-            Write-Host "Stopping leftover process $($_.ProcessId): $($_.Name)"
+            Write-Host 'Stopping a leftover acceptance process.'
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Summarize packaged acceptance evidence
+        id: acceptance_status
+        if: always()
+        shell: pwsh
+        env:
+          SUITE: ${{ inputs.suite }}
+          CASES: ${{ inputs.cases }}
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize "$env:SUITE" "$env:RUNNER_TEMP/failure-continuity-windows" "$env:RUNNER_TEMP/public-acceptance/acceptance.json" "${{ steps.suite.outcome }}" "$env:CASES"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain failure continuity evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.acceptance_status.outputs.published == 'true'
         continue-on-error: true
         with:
           name: failure-continuity-windows
           if-no-files-found: warn
           retention-days: 3
-          path: ${{ runner.temp }}/failure-continuity-windows/
+          path: ${{ runner.temp }}/public-acceptance/acceptance.json

@@ -50,7 +50,7 @@ test('candidate mode cannot publish and ARM64 remains opt-in for releases', () =
   for (const job of ['macos-arm64', 'publish-windows']) {
     assert.ok(workflow.includes(`  ${job}:\n    if: inputs.mode != 'arm64-candidate'`));
   }
-  assert.match(workflow, /if \[ "\$RELEASE_MODE" != arm64-candidate \]; then\n\s*test .*refs\/heads\/main/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.mode == 'arm64-candidate' && inputs\.desktop_ref \|\| 'refs\/heads\/main' \}\}/);
   assert.match(workflow, /test "\$\(git -C powerai-desktop rev-parse HEAD\)" = "\$DESKTOP_REF"/);
 });
 
@@ -77,5 +77,5 @@ test('both Windows candidates exercise installed tools using the release build a
   assert.match(workflow, /windows-installed-smoke\.mjs .*matrix\.arch.* documents/);
   assert.match(workflow, /contents: read/);
   assert.doesNotMatch(workflow, /contents: write|gh release|POWERAI_SMOKE_API_KEY/);
-  assert.match(workflow, /if: failure\(\)\s+uses: actions\/upload-artifact/);
+  assert.match(workflow, /if: failure\(\) && steps\.installed_tools\.outputs\.published == 'true'\s+uses: actions\/upload-artifact/);
 });

@@ -37,7 +37,7 @@ test("public update acceptance rejects unsafe dispatches and uploads only synthe
   assert.match(artifacts[0], /name: update-acceptance-windows-\$\{\{ inputs.arch \}\}-/);
   assert.match(
     artifacts[0],
-    /path: \|\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-windows-\$\{\{ inputs.arch \}\}.json\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-windows-\$\{\{ inputs.arch \}\}.json.diagnostics\/\n\s+\$\{\{ runner.temp \}\}\/installed-update-summary.json\n\s+\$\{\{ runner.temp \}\}\/source-installer-integrity.json\n\s+\$\{\{ runner.temp \}\}\/download\/release-provenance.json\s*$/,
+    /path: \|\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-status.json\n\s+\$\{\{ steps\.acceptance\.outcome == 'success' && format\('\{0\}\/installed-update-summary.json', runner.temp\) \|\| '' \}\}\n\s+\$\{\{ steps\.source\.outcome == 'success' && format\('\{0\}\/source-installer-integrity.json', runner.temp\) \|\| '' \}\}\n\s+\$\{\{ runner.temp \}\}\/download\/release-provenance.json\s*$/,
   );
   assert.match(
     workflow,
@@ -148,7 +148,7 @@ test("release workflows keep private source and credentials behind manual releas
     "utf8",
   );
   assert.doesNotMatch(build, /pull_request:|push:/);
-  assert.match(build, /test "\$GITHUB_REF_NAME" = main/);
+  assert.match(build, /test "\$GITHUB_REF" = refs\/heads\/main\n/);
   assert.match(build, /environment: release-approval/);
   assert.match(build, /needs: \[guard, windows-x64\]/);
   assert.match(build, /scripts\/windows-release\.mjs prepare/);
@@ -194,7 +194,7 @@ test("release workflows keep private source and credentials behind manual releas
   assert.match(installed, /uses: \.\/\.github\/workflows\/verify-desktop-update\.yml/);
   assert.match(installed, /from_version: \$\{\{ matrix.from_version \}\}/);
   assert.match(installed, /target_channel: \$\{\{ needs.guard.outputs.channel \}\}/);
-  assert.match(installed, /secrets: inherit/);
+  assert.doesNotMatch(build, /secrets: inherit/);
   assert.match(build, /group:.*'powerai-release-publish'/);
   assert.match(build, /cancel-in-progress: false/);
   assert.match(build, /gh workflow run finalize-notarization.yml/);
@@ -292,7 +292,7 @@ test("every workflow step declares the variables its script actually reads", () 
   // command moves between steps, so it is checked here rather than in a run.
   const ambient = new Set([
     "VERSION", "TAG", "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_SERVER_URL", "GITHUB_RUN_ID",
-    "GITHUB_REF_NAME", "GITHUB_ENV", "GITHUB_OUTPUT", "RUNNER_TEMP", "HOME", "PATH", "BUN_VERSION",
+    "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_ENV", "GITHUB_OUTPUT", "RUNNER_TEMP", "HOME", "PATH", "BUN_VERSION",
   ]);
   for (const file of ["build-release.yml", "finalize-notarization.yml"]) {
     const text = fs.readFileSync(path.join(root, ".github/workflows", file), "utf8");
