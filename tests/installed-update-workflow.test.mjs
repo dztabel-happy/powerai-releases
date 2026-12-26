@@ -197,6 +197,30 @@ test("successful process exit without actual evidence cannot be accepted", (cont
   value.assertNotAccepted();
 });
 
+test("neither the accepted summary nor a validation failure publishes raw evidence", (context) => {
+  const canary = "SYNTHETIC_PRIVATE_CANARY";
+  const value = fixture(context);
+  value.run(verifySource);
+  Object.assign(value.evidence, { transcript: canary, completedAt: `${value.evidence.completedAt.slice(0, 10)} 15:15:04 (${canary})` });
+  value.evidence.startedAt = "2026-10-09T00:00:00Z";
+  value.evidence.updateRoute.log = canary;
+  value.writeEvidence();
+  value.run(verifyEvidence);
+  const summary = fs.readFileSync(path.join(value.directory, "installed-update-summary.json"), "utf8");
+  assert.deepEqual(JSON.parse(summary).updateRoute, { route: "unknown", helperArmed: true, helperComplete: true, installerExecuted: false });
+  assert.ok(!`${summary}${fs.readFileSync(value.env.GITHUB_STEP_SUMMARY, "utf8")}`.includes(canary));
+  const file = path.join(value.directory, "update-acceptance-windows-x64.json");
+  value.evidence.installedVersion = canary;
+  for (const content of [JSON.stringify(value.evidence), `${canary} not json`]) {
+    fs.writeFileSync(file, content);
+    assert.throws(() => value.run(verifyEvidence), (error) => {
+      assert.equal(error.status, 1);
+      assert.match(String(error.stderr), /did not pass/);
+      return !`${error.stdout}${error.stderr}`.includes(canary);
+    });
+  }
+});
+
 test("missing private deploy key stops before checkout without disclosing a configured key", () => {
   const guard = step("Require private harness deploy key").match(/run: \|\n([\s\S]*)/)[1];
   assert.throws(() => execFileSync("bash", ["-c", guard], { env: { ...process.env, DEPLOY_KEY: "" }, stdio: "pipe" }));

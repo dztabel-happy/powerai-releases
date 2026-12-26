@@ -8,6 +8,11 @@ export const scenarios = ['new', 'history'].flatMap(history =>
     ['tools', 'text'].map(tools => `${history}-${origin}-${queue}-${tools}`))))
   .concat(['ack-unknown', 'abandon-reopen', 'desktop-death', 'late-reload', 'disk-terminal', 'content-stall', 'healthy-reopen']);
 
+export const requiredAssertions = scenario => scenario === 'healthy-reopen'
+  ? ['twoTurnsCompleted', 'noInspect', 'rowsUnchanged', 'processRowsUnchanged', 'runtimeNotStarted', 'transcriptWithoutRuntimeStartup', 'commandObserverVerified']
+  : scenario === 'abandon-reopen' ? ['commandObserverVerified', 'abandonedWithoutAssistant']
+    : ['terminated', 'terminalRecorded', 'processVisible', 'messageRetained', 'sessionContinuous', 'diagnosticsExported', 'nextOperationAnswered', 'writeNotRepeated', 'recallUsedNoTools', 'secondContinuationAnswered'];
+
 // Consume the real harness results. Missing or skipped gates must not turn a
 // successful build into a release that appears to have passed acceptance.
 export function verifyBuildAcceptance(root, version, arch) {
@@ -49,10 +54,7 @@ export function verifyBuildAcceptance(root, version, arch) {
     assert.equal(outcome.scenario, item.scenario);
     assert.equal(outcome.status, 'passed');
     const result = read(`failure-continuity-windows${suffix}`, item.scenario, 'result.json');
-    const keys = item.scenario === 'healthy-reopen'
-      ? ['twoTurnsCompleted', 'noInspect', 'rowsUnchanged', 'processRowsUnchanged', 'runtimeNotStarted', 'transcriptWithoutRuntimeStartup', 'commandObserverVerified']
-      : item.scenario === 'abandon-reopen' ? ['commandObserverVerified', 'abandonedWithoutAssistant']
-        : ['terminated', 'terminalRecorded', 'processVisible', 'messageRetained', 'sessionContinuous', 'diagnosticsExported', 'nextOperationAnswered', 'writeNotRepeated', 'recallUsedNoTools', 'secondContinuationAnswered'];
+    const keys = requiredAssertions(item.scenario);
     for (const key of keys) assert.equal(result[key], true, `${item.scenario}: ${key}`);
     return { scenario: item.scenario, assertions: keys.length };
   });
@@ -63,5 +65,13 @@ export function verifyBuildAcceptance(root, version, arch) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [root, version, arch, output] = process.argv.slice(2);
   assert(root && version && arch && output, 'Usage: verify-build-acceptance ROOT VERSION ARCH OUTPUT');
-  fs.writeFileSync(output, `${JSON.stringify(verifyBuildAcceptance(root, version, arch), null, 2)}\n`);
+  let result;
+  try {
+    result = verifyBuildAcceptance(root, version, arch);
+  } catch {
+    // Assertion and JSON errors quote the raw evidence, and this log is public.
+    console.error('Packaged acceptance evidence is missing, incomplete or failed. See the acceptance status artifacts.');
+    process.exit(1);
+  }
+  fs.writeFileSync(output, `${JSON.stringify(result, null, 2)}\n`);
 }

@@ -79,7 +79,7 @@ macOS（公证通过后追加到同一个 Release）：
    逐字节核对。**不得重传 Windows 制品**（它们已在公开下载中），
    **不得重设 Release 的 latest 指针**（该指针属于发布它的那条产线；在这里重设
    等于把它交给最后完成公证的版本，而那未必是最新版本）。
-5. 终态必须清除标记：Accepted 追加后清除；Invalid 上传 Apple 日志、改标题后清除；
+5. 终态必须清除标记：Accepted 追加后清除；Invalid 只在作业日志记录状态和 submission id（不公开 Apple 日志），改标题后清除；
    待公证包超出保留期后改标题并清除。轮询按计划运行，留下无法完成的标记
    等于每 30 分钟失败一次，永不停止。
 
@@ -108,7 +108,11 @@ macOS（公证通过后追加到同一个 Release）：
 
 同一时间只允许一条发布链运行，防止较新版本改变正在验收的通道；架构候选验证使用独立并发组。Windows 镜像等待上限 35 分钟，完整公证/镜像等待上限 90 分钟。超过时限会明确失败，公证定时任务仍会继续；待外部故障消除后可重跑失败作业，不覆盖或重复发布已有制品。
 
-总结果显示在原始 Build 工作流和 Job Summary 中，沿用 GitHub Actions 的工作流通知。是否收到邮件或网页通知取决于账户的 Actions 通知设置；流水线不另行发送 Slack 或邮件。正常运行无需盯守，失败会留下可定位的阶段和原始证据。
+总结果显示在原始 Build 工作流和 Job Summary 中，沿用 GitHub Actions 的工作流通知。是否收到邮件或网页通知取决于账户的 Actions 通知设置；流水线不另行发送 Slack 或邮件。正常运行无需盯守，失败会留下可定位的阶段和用例状态。
+
+### 公开验收诊断
+
+工作流日志、Job Summary 和 artifact 都是公开的。验收脚本的输出、证据和截图只写在 runner 上，完整的本地核对（包括全部 23 项故障连续性用例）在 runner 上读取它们。随后工作流只发布 `scripts/public-acceptance.mjs` 新生成的 JSON：已知标识、布尔值、有界数值、摘要，以及状态或阶段。请求与回答文本、错误信息、路径、截图、日志和证据目录一律不上传；步骤失败、被取消或没有留下证据时也一样，此时状态会如实标明，作业仍然失败。需要比用例和阶段更深入的诊断时，在私有 Desktop 仓库复现。
 
 Mac 构建、公证与正式包验收使用 `macos-15`；`macos-14` 将于 2026-11-02 退役，2026-10-12 起安排间歇停机，见 [GitHub runner 公告](https://github.com/actions/runner-images/issues/13518)。
 
@@ -127,7 +131,7 @@ gh workflow run verify-desktop-update.yml --repo dztabel-happy/powerai-releases 
 
 dev 验收选择 `target_channel=dev`：从冻结的旧安装版进入关于页，必要时打开预发布开关后更新；自动串联默认选择较早的 dev，独立入口也可验证正式版进入 dev。目标必须是该通道当前最高的公开版本；正式版比 dev 新时，dev 通道指向正式版，验收仍应成立。`require_windows_signature` 只控制来源安装包及旧程序的 Authenticode 检查，与工作流所在仓库是否公开无关。
 
-升级结果同时写入日志、Job Summary 和包含原始验收 JSON、来源校验及诊断的 artifact（90 天）。上传步骤保持独立，不能用上传失败掩盖功能判据，也不能把功能失败改报通过。升级和 swap helper 等验收仍可独立手动运行，不重复构建或覆盖已发布安装包。
+升级状态同时写入日志、Job Summary 和保留 90 天的 artifact；artifact 包含状态字段、通过后的验收摘要和来源安装包校验，原始验收 JSON 与诊断只留在 runner 上。上传步骤保持独立，不能用上传失败掩盖功能判据，也不能把功能失败改报通过。升级和 swap helper 等验收仍可独立手动运行，不重复构建或覆盖已发布安装包。
 
 此工作流在 Windows runner 上使用隔离的合成测试配置，采用 controlled relaunch，检查版本升级、测试标记保留、
 文档转换和窗口安全区。它不替代首次自动重启、真实账号、完整历史库迁移、手机 relay 或 macOS 安装态升级验收；原始 route=unknown 也不得改写成已经证明了某条升级路径。
@@ -167,7 +171,7 @@ macOS 每次发布必须满足：Developer ID 签名（`codesign --verify --deep
 - GitHub Release 中的安装包、更新元数据和来源证明是发布记录，不自动删除。
 - GitHub Actions 构建中间产物保留 1 天，只用于同一次工作流内传递。唯一例外是
   待公证的 macOS 签名包（`macos-pending`，保留 14 天）：它要跨工作流交给
-  `finalize-notarization`，且必须活过 Apple 的排队时间。本自动发布链的来源计划、验收结果、诊断和截图证据保留 90 天。
+  `finalize-notarization`，且必须活过 Apple 的排队时间。本自动发布链的来源计划、验收结果和公开状态文件保留 90 天；原始诊断和截图不上传。
 - 清理 Actions 中间产物不得删除 Release 资产，也不得改变已发布版本。
 
 ## Pre-merge Windows document tools check
@@ -192,8 +196,9 @@ extracts known text with its private pdftotext and reads back a Word document
 created by its installed DocxKit launcher. It starts every bundled kit and compares
 its version with the pin in the Desktop checkout, and for kits built from a private
 source tag the recorded commit too, and logs both. Success is recorded in the job
-summary with the source commits. On failure the job log is available, and an
-installed-tool diagnostic, when produced, is retained for three days. The
+summary with the source commits. On failure the job log names the phase, and
+an installed-tool status with command names and exit codes, but no tool output, is
+retained for three days when produced. The
 workflow has read-only repository permissions and does not publish installers.
 
 ## Windows ARM64 (optional architecture)

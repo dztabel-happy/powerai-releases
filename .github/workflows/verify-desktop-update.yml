@@ -139,6 +139,12 @@ jobs:
           path: powerai-desktop
           fetch-depth: 1
 
+      - name: Checkout public acceptance tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: release-tools
+
       - name: Verify harness commit
         shell: bash
         run: |
@@ -180,6 +186,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify source installer against published provenance
+        id: source
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -227,10 +234,13 @@ jobs:
           }
 
       - name: Exercise old to new update
+        id: exercise
         shell: pwsh
         working-directory: powerai-desktop
         run: |
-          node tests/manual/auto-update/verify.mjs `
+          # Driver output stays on this runner because the log is public.
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP\private-logs\update.log" `
+            node tests/manual/auto-update/verify.mjs `
             "--executable=$env:RUNNER_TEMP\PowerAI\PowerAI.exe" `
             "--user-data-dir=$env:RUNNER_TEMP\user-data" `
             "--from=$env:FROM_VERSION" `
@@ -249,6 +259,11 @@ jobs:
           import crypto from 'node:crypto';
           import fs from 'node:fs';
           import path from 'node:path';
+          // Assertion and JSON errors quote the raw evidence, and this log is public.
+          process.once('uncaughtException', () => {
+            console.error('Installed update evidence is missing, incomplete or did not pass.');
+            process.exit(1);
+          });
           const file = path.join(process.env.RUNNER_TEMP, `update-acceptance-windows-${process.env.TARGET_ARCH}.json`);
           const bytes = fs.readFileSync(file);
           const evidence = JSON.parse(bytes);
@@ -283,9 +298,12 @@ jobs:
           const summary = {
             accepted: true, fromVersion: evidence.fromVersion, toVersion: evidence.toVersion,
             channel: process.env.TARGET_CHANNEL, channelTransition: evidence.channelTransition, arch: evidence.expectedArch,
-            harnessCommit: evidence.harnessCommit, completedAt: evidence.completedAt,
+            harnessCommit: evidence.harnessCommit, completedAt: new Date(evidence.completedAt).toISOString(),
             relaunchMode: evidence.relaunchMode, firstAutomaticRelaunch: false,
-            updateRoute: evidence.updateRoute, sourceInstaller: integrity,
+            updateRoute: { route: evidence.updateRoute.route, helperArmed: evidence.updateRoute.helperArmed === true,
+              helperComplete: evidence.updateRoute.helperComplete === true,
+              installerExecuted: evidence.updateRoute.installerExecuted === true },
+            sourceInstaller: integrity,
             userDataRetained: true, noRestartLoop: true, pdfConversion: true, titlebarPassed: true,
             evidenceSha256: crypto.createHash('sha256').update(bytes).digest('hex'),
             boundaries: ['Controlled relaunch does not verify the first automatic target launch.',
@@ -298,30 +316,26 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'accepted=true\n');
           NODE
 
-      - name: Print installed update evidence
+      - name: Summarize installed update status
+        id: update_status
         if: always()
         shell: pwsh
+        env:
+          # The driver and the evidence validation must both succeed.
+          DRIVER_OUTCOME: ${{ steps.exercise.outcome }}
+          VALIDATION_OUTCOME: ${{ steps.acceptance.outcome }}
         run: |
-          $evidence = Join-Path $env:RUNNER_TEMP "update-acceptance-windows-$env:TARGET_ARCH.json"
-          if (Test-Path $evidence) {
-            $result = Get-Content -Raw $evidence
-            Write-Host $result
-            '### Installed Windows update evidence' >> $env:GITHUB_STEP_SUMMARY
-            '```json' >> $env:GITHUB_STEP_SUMMARY
-            $result >> $env:GITHUB_STEP_SUMMARY
-            '```' >> $env:GITHUB_STEP_SUMMARY
-          }
-          else { Write-Host 'Installed update evidence was not written.' }
+          node release-tools/scripts/public-acceptance.mjs summarize installed-update $env:RUNNER_TEMP "$env:RUNNER_TEMP\update-acceptance-status.json" "$env:DRIVER_OUTCOME" "$env:TARGET_ARCH" "$env:VALIDATION_OUTCOME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: always() && steps.update_status.outputs.published == 'true'
         with:
           name: update-acceptance-windows-${{ inputs.arch }}-${{ inputs.target_channel }}-${{ inputs.from_version }}-${{ inputs.to_version }}
           if-no-files-found: warn
           retention-days: 90
           path: |
-            ${{ runner.temp }}/update-acceptance-windows-${{ inputs.arch }}.json
-            ${{ runner.temp }}/update-acceptance-windows-${{ inputs.arch }}.json.diagnostics/
-            ${{ runner.temp }}/installed-update-summary.json
-            ${{ runner.temp }}/source-installer-integrity.json
+            ${{ runner.temp }}/update-acceptance-status.json
+            ${{ steps.acceptance.outcome == 'success' && format('{0}/installed-update-summary.json', runner.temp) || '' }}
+            ${{ steps.source.outcome == 'success' && format('{0}/source-installer-integrity.json', runner.temp) || '' }}
             ${{ runner.temp }}/download/release-provenance.json

@@ -37,7 +37,7 @@ test("public update acceptance rejects unsafe dispatches and uploads only synthe
   assert.match(artifacts[0], /name: update-acceptance-windows-\$\{\{ inputs.arch \}\}-/);
   assert.match(
     artifacts[0],
-    /path: \|\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-windows-\$\{\{ inputs.arch \}\}.json\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-windows-\$\{\{ inputs.arch \}\}.json.diagnostics\/\n\s+\$\{\{ runner.temp \}\}\/installed-update-summary.json\n\s+\$\{\{ runner.temp \}\}\/source-installer-integrity.json\n\s+\$\{\{ runner.temp \}\}\/download\/release-provenance.json\s*$/,
+    /path: \|\n\s+\$\{\{ runner.temp \}\}\/update-acceptance-status.json\n\s+\$\{\{ steps\.acceptance\.outcome == 'success' && format\('\{0\}\/installed-update-summary.json', runner.temp\) \|\| '' \}\}\n\s+\$\{\{ steps\.source\.outcome == 'success' && format\('\{0\}\/source-installer-integrity.json', runner.temp\) \|\| '' \}\}\n\s+\$\{\{ runner.temp \}\}\/download\/release-provenance.json\s*$/,
   );
   assert.match(
     workflow,

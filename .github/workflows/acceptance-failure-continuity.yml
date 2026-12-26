@@ -94,8 +94,11 @@ jobs:
           DESKTOP_REF: ${{ inputs.desktop_ref }}
           AGENT_REF: ${{ inputs.agent_ref }}
           SUITE: ${{ inputs.suite }}
+          CASES: ${{ inputs.cases }}
         run: |
           set -euo pipefail
+          # Both values become paths below, so accept only known ones.
+          node release-tools/scripts/public-acceptance.mjs validate "$SUITE" "$CASES"
           test "$(git -C powerai-desktop rev-parse HEAD)" = "$DESKTOP_REF"
           test "$(git -C powerai-agent rev-parse HEAD)" = "$AGENT_REF"
           test -f "powerai-desktop/tests/manual/${SUITE}/$([ "$SUITE" = failure-continuity ] && echo matrix.ts || echo verify.ts)"
@@ -138,6 +141,7 @@ jobs:
           node-version: 22
 
       - name: Verify packaged acceptance suite
+        id: suite
         timeout-minutes: 75
         shell: pwsh
         working-directory: powerai-desktop
@@ -156,9 +160,10 @@ jobs:
           } else {
             $arguments = @('--import', 'tsx', "tests/manual/$env:SUITE/verify.ts", "--app=$executable", "--evidence=$evidence")
           }
-          node @arguments
+          # Driver output stays on this runner because the log is public.
+          node ../release-tools/scripts/public-acceptance.mjs run "$env:RUNNER_TEMP/private-logs/acceptance.log" node @arguments
           if ($LASTEXITCODE -ne 0) {
-            "$env:SUITE acceptance: FAILED - see the failure-continuity-windows artifact." >> $env:GITHUB_STEP_SUMMARY
+            "$env:SUITE acceptance: FAILED - see the status in the failure-continuity-windows artifact." >> $env:GITHUB_STEP_SUMMARY
             exit $LASTEXITCODE
           }
           "$env:SUITE acceptance: PASSED on the packaged Windows build." >> $env:GITHUB_STEP_SUMMARY
@@ -169,16 +174,27 @@ jobs:
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'failure-continuity-windows'
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match [regex]::Escape($evidence) } | ForEach-Object {
-            Write-Host "Stopping leftover process $($_.ProcessId): $($_.Name)"
+            Write-Host 'Stopping a leftover acceptance process.'
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Summarize packaged acceptance evidence
+        id: acceptance_status
+        if: always()
+        shell: pwsh
+        env:
+          SUITE: ${{ inputs.suite }}
+          CASES: ${{ inputs.cases }}
+        run: |
+          node release-tools/scripts/public-acceptance.mjs summarize "$env:SUITE" "$env:RUNNER_TEMP/failure-continuity-windows" "$env:RUNNER_TEMP/public-acceptance/acceptance.json" "${{ steps.suite.outcome }}" "$env:CASES"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain failure continuity evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && steps.acceptance_status.outputs.published == 'true'
         continue-on-error: true
         with:
           name: failure-continuity-windows
           if-no-files-found: warn
           retention-days: 3
-          path: ${{ runner.temp }}/failure-continuity-windows/
+          path: ${{ runner.temp }}/public-acceptance/acceptance.json
