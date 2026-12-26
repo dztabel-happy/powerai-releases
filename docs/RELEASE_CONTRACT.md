@@ -16,6 +16,23 @@
    的“Fetch pinned kit sources”；三处不一致时测试失败。先合并到 main。
 3. 在 Desktop 的 `scripts/prepareBundledKits.js` 加一段 `source` 配置。
 
+### Source selection and approval
+
+- Every manual run that accepts a source ref needs one `release-approval` before a
+  job receives a private-source key. The run name shows the selection to approve.
+  Source refs are full commit SHAs; only the spreadsheet harness also accepts `main`,
+  and it records the commit it used.
+- `build-release.yml` keeps its single approval. Its installed-update and macOS
+  acceptance calls do not ask again, because their refs and version equal the
+  inputs approved in that run on main. Any other caller or selection does ask.
+- A release checks out `refs/heads/main` of both source repositories and stops unless
+  each tip is the approved commit. Candidates check out the approved SHA itself.
+- Checkouts in these workflows do not persist credentials for later build steps.
+- A release stops unless each packaged app contains a nonempty `LICENSE` and Agent
+  `THIRD_PARTY_NOTICES.txt`. Enable this only once main of both source repositories
+  produces these files; older commits cannot be released afterwards. The
+  `arm64-candidate` mode and the standalone workflows do not require them.
+
 ## 2. 版本规则
 
 - 使用 SemVer，应用版本、Git tag 和更新元数据版本必须一致。
