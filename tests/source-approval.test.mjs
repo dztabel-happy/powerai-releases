@@ -222,7 +222,7 @@ test('spreadsheet acceptance defaults to main, verifies an explicit commit and r
   assert.equal(fs.readFileSync(summary, 'utf8'), `Acceptance harness: ${actual}\n`.repeat(2));
 });
 
-test('only normal releases require the packaged license and Agent notice', () => {
+test('only normal releases require the packaged license and both notices', () => {
   const flag = 'POWERAI_REQUIRE_AGENT_NOTICE';
   const windows = job('build-release', 'windows-x64');
   const build = step(windows, 'Build unsigned Windows installer');
@@ -230,14 +230,14 @@ test('only normal releases require the packaged license and Agent notice', () =>
   assert.equal(evaluate(build, flag, { inputs: { mode: 'arm64-candidate' } }), '');
   const verify = step(windows, 'Verify Windows artifacts');
   assert.match(verify, /RELEASE_MODE: \$\{\{ inputs\.mode \}\}/);
-  assert.match(verify, /if \(\$env:RELEASE_MODE -ne 'arm64-candidate'\) \{\n\s+foreach \(\$notice in 'LICENSE', 'bundled-powerai-agent\/win32-\$\{\{ matrix\.arch \}\}\/THIRD_PARTY_NOTICES\.txt'\)/);
+  assert.match(verify, /if \(\$env:RELEASE_MODE -ne 'arm64-candidate'\) \{\n\s+foreach \(\$notice in 'LICENSE', 'THIRD_PARTY_NOTICES\.txt', 'bundled-powerai-agent\/win32-\$\{\{ matrix\.arch \}\}\/THIRD_PARTY_NOTICES\.txt'\)/);
   assert.match(verify, /out\/\$\{\{ matrix\.unpacked \}\}\/resources\/\$notice[\s\S]*Length -eq 0\) \{ throw /);
 
   const mac = job('build-release', 'macos-arm64');
   assert.match(mac, /\n    if: inputs\.mode != 'arm64-candidate'\n/);
   assert.match(step(mac, 'Build signed macOS app'), new RegExp(`\n          ${flag}: "1"\n`));
   const submit = script(step(mac, 'Submit app without waiting'));
-  for (const file of ['LICENSE', 'bundled-powerai-agent/darwin-arm64/THIRD_PARTY_NOTICES.txt']) {
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.txt', 'bundled-powerai-agent/darwin-arm64/THIRD_PARTY_NOTICES.txt']) {
     const check = submit.indexOf(`\ntest -s "$app/Contents/Resources/${file}"\n`);
     assert.ok(check > 0 && check < submit.indexOf('notarytool submit'), file);
   }

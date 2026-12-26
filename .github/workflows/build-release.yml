@@ -210,7 +210,7 @@ jobs:
           RELEASE_MODE: ${{ inputs.mode }}
         run: |
           if ($env:RELEASE_MODE -ne 'arm64-candidate') {
-            foreach ($notice in 'LICENSE', 'bundled-powerai-agent/win32-${{ matrix.arch }}/THIRD_PARTY_NOTICES.txt') {
+            foreach ($notice in 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'bundled-powerai-agent/win32-${{ matrix.arch }}/THIRD_PARTY_NOTICES.txt') {
               $file = "out/${{ matrix.unpacked }}/resources/$notice"
               if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Missing or empty $file" }
             }
@@ -583,6 +583,7 @@ jobs:
           app="powerai-desktop/out/mac-arm64/PowerAI.app"
           pending="$RUNNER_TEMP/PowerAI-app-pending.zip"
           test -s "$app/Contents/Resources/LICENSE"
+          test -s "$app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
           test -s "$app/Contents/Resources/bundled-powerai-agent/darwin-arm64/THIRD_PARTY_NOTICES.txt"
           codesign --verify --deep --strict --verbose=2 "$app"
           node powerai-desktop/scripts/release/verify-native-module.mjs --app "$app"

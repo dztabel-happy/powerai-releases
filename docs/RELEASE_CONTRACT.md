@@ -28,10 +28,11 @@
 - A release checks out `refs/heads/main` of both source repositories and stops unless
   each tip is the approved commit. Candidates check out the approved SHA itself.
 - Checkouts in these workflows do not persist credentials for later build steps.
-- A release stops unless each packaged app contains a nonempty `LICENSE` and Agent
-  `THIRD_PARTY_NOTICES.txt`. Enable this only once main of both source repositories
-  produces these files; older commits cannot be released afterwards. The
-  `arm64-candidate` mode and the standalone workflows do not require them.
+- A release stops unless each packaged app contains a nonempty `LICENSE`, its own
+  `THIRD_PARTY_NOTICES.txt` and the Agent's `THIRD_PARTY_NOTICES.txt`. Enable this
+  only once main of both source repositories produces these files; older commits
+  cannot be released afterwards. The `arm64-candidate` mode and the standalone
+  workflows do not require them.
 
 ## 2. 版本规则
 
